@@ -402,10 +402,16 @@
       if (!isObject(metric) || !["available", "unavailable"].includes(metric.status)) {
         throw new Error(`${label} has an invalid status.`);
       }
-      if (metric.status === "unavailable") return;
+      if (metric.status === "unavailable") {
+        if (["numerator", "denominator", "rate"].some((key) => metric[key] != null)) {
+          throw new Error(`${label} has numeric values for unavailable evidence.`);
+        }
+        return;
+      }
       if (!isCount(metric.numerator) || !isCount(metric.denominator) || metric.denominator <= 0 ||
           metric.numerator > metric.denominator || typeof metric.rate !== "number" ||
-          !Number.isFinite(metric.rate)) {
+          !Number.isFinite(metric.rate) || metric.rate < 0 || metric.rate > 1 ||
+          Math.abs(metric.rate - metric.numerator / metric.denominator) > 1e-9) {
         throw new Error(`${label} is not a complete available metric.`);
       }
     }
@@ -452,8 +458,10 @@
         validateMetric(comparison.second, `${name} second`);
         if (comparison.first.status === "available" && comparison.second.status === "available") {
           if (typeof comparison.second_minus_first !== "number" ||
-              !Number.isFinite(comparison.second_minus_first)) {
-            throw new Error(`${name} is missing a numeric difference.`);
+              !Number.isFinite(comparison.second_minus_first) ||
+              Math.abs(comparison.second_minus_first -
+                (comparison.second.rate - comparison.first.rate)) > 1e-9) {
+            throw new Error(`${name} has a missing or inconsistent numeric difference.`);
           }
         } else if ("second_minus_first" in comparison) {
           throw new Error(`${name} must not contain a difference for unavailable evidence.`);

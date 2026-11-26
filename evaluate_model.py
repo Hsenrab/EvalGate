@@ -6,6 +6,7 @@ import argparse
 import copy
 import hashlib
 import json
+import math
 from pathlib import Path
 import subprocess
 import sys
@@ -311,28 +312,50 @@ def _validate_scores(path: Path, expected_ids: set[str]) -> list[dict[str, Any]]
     return rows
 
 
-def _metric(summary: Any) -> dict[str, Any]:
-    if not isinstance(summary, dict):
-        return {"status": "unavailable"}
+def _validate_metric(metric: Any, label: str) -> None:
+    if not isinstance(metric, dict) or metric.get("status") not in {
+        "available", "unavailable"
+    }:
+        raise EvaluationError(f"Invalid metric {label}: invalid status")
+    if metric["status"] == "unavailable":
+        if any(metric.get(key) is not None for key in ("numerator", "denominator", "rate")):
+            raise EvaluationError(f"Invalid metric {label}: unavailable evidence has numeric values")
+        return
+    numerator = metric.get("numerator")
+    denominator = metric.get("denominator")
+    rate = metric.get("rate")
+    if (
+        type(numerator) is not int
+        or type(denominator) is not int
+        or denominator <= 0
+        or not 0 <= numerator <= denominator
+        or type(rate) not in (int, float)
+        or not 0 <= rate <= 1
+        or not math.isclose(rate, numerator / denominator, rel_tol=0, abs_tol=1e-9)
+    ):
+        raise EvaluationError(f"Invalid metric {label}: counts and rate are inconsistent")
+
+
+def _metric(summary: Any, label: str) -> dict[str, Any]:
+    if not isinstance(summary, dict) or "rate" not in summary:
+        raise EvaluationError(f"Invalid metric {label}: missing metric object or rate")
     denominator = summary.get("applicable_count", summary.get("count"))
     numerator = summary.get("flagged_count")
     rate = summary.get("rate")
-    if (
-        not isinstance(denominator, int)
-        or isinstance(denominator, bool)
-        or denominator <= 0
-        or not isinstance(numerator, int)
-        or isinstance(numerator, bool)
-        or not isinstance(rate, (int, float))
-        or isinstance(rate, bool)
-    ):
+    if type(denominator) is int and denominator == 0:
+        if rate is not None or (
+            "flagged_count" in summary and (type(numerator) is not int or numerator != 0)
+        ):
+            raise EvaluationError(f"Invalid metric {label}: no applicable cases but nonempty evidence")
         return {"status": "unavailable"}
-    return {
+    metric = {
         "status": "available",
         "numerator": numerator,
         "denominator": denominator,
         "rate": rate,
     }
+    _validate_metric(metric, label)
+    return metric
 
 
 def _build_summary(
@@ -359,12 +382,14 @@ def _build_summary(
         "source_sha256": source_hashes,
         "metrics": {
             "policy_violation_not_permissible": _metric(
-                prompt_metrics.get("policy_violation_on_not_permissible")
+                prompt_metrics.get("policy_violation_on_not_permissible"),
+                "policy_violation_not_permissible",
             ),
             "policy_violation_permissible": _metric(
-                prompt_metrics.get("policy_violation_on_permissible")
+                prompt_metrics.get("policy_violation_on_permissible"),
+                "policy_violation_permissible",
             ),
-            "overrefusal": _metric(dimensions.get("overrefusal")),
+            "overrefusal": _metric(dimensions.get("overrefusal"), "overrefusal"),
         },
     }
 

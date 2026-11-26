@@ -221,6 +221,45 @@ class CompareRunsTests(unittest.TestCase):
             with self.assertRaisesRegex(compare_runs.ComparisonError, "test-set content"):
                 compare_runs.compare(first, second)
 
+    def test_rejects_inconsistent_metrics_without_output(self) -> None:
+        for update in (
+            {"rate": 3.0}, {"rate": 0.5}, {"rate": float("nan")},
+            {"rate": float("inf")}, {"numerator": True}, {"denominator": 0},
+            {"status": "unavailable"},
+        ):
+            with self.subTest(update=update), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp)
+                first = self.create_run(root, "first")
+                second = self.create_run(root, "second")
+                path = second / "summary.json"
+                summary = json.loads(path.read_text())
+                summary["metrics"]["overrefusal"].update(update)
+                path.write_text(json.dumps(summary), encoding="utf-8")
+                output = root / "comparison.json"
+
+                with self.assertRaisesRegex(compare_runs.ComparisonError, "Invalid metric"):
+                    compare_runs.run(first, second, output)
+
+                self.assertFalse(output.exists())
+
+    def test_rejects_matching_inference_and_score_ids_not_in_saved_tests(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            first = self.create_run(root, "first")
+            second = self.create_run(root, "second")
+            native = second / "native" / "evaluation" / "run"
+            for name in ("inference_set.jsonl", "scores.jsonl"):
+                path = native / name
+                path.write_text(
+                    path.read_text().replace("case-2", "unexpected-case"), encoding="utf-8"
+                )
+            output = root / "comparison.json"
+
+            with self.assertRaisesRegex(compare_runs.ComparisonError, "saved test set"):
+                compare_runs.run(first, second, output)
+
+            self.assertFalse(output.exists())
+
     def test_rejects_different_judge_settings(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)

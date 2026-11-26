@@ -221,6 +221,30 @@ class EvaluateModelTests(unittest.TestCase):
             self.assertTrue((root / "run-01" / "failed.json").is_file())
             self.assertFalse((root / "run-01" / "complete.json").exists())
 
+    def test_malformed_metrics_retain_failed_run(self) -> None:
+        for metric in (
+            None,
+            {"applicable_count": 0},
+            {"applicable_count": 2, "flagged_count": 0, "rate": 0.5},
+            {"applicable_count": 0, "flagged_count": 0, "rate": 0.0},
+        ):
+            with self.subTest(metric=metric), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp)
+                config_path, _ = self.create_inputs(root)
+
+                def malformed_status(path: Path) -> subprocess.CompletedProcess[str]:
+                    completed = self.status_runner(path)
+                    payload = json.loads(completed.stdout)
+                    payload["prompt_metrics"]["dimensions"]["overrefusal"] = metric
+                    completed.stdout = json.dumps(payload)
+                    return completed
+
+                with self.assertRaisesRegex(evaluate_model.EvaluationError, "Invalid metric overrefusal"):
+                    evaluate_model.evaluate(config_path, self.successful_runner, malformed_status)
+
+                self.assertTrue((root / "run-01" / "failed.json").is_file())
+                self.assertFalse((root / "run-01" / "complete.json").exists())
+
     def test_missing_scores_do_not_report_completion(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)

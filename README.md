@@ -283,7 +283,9 @@ Script:
 The comparison is offline: it makes no ASSERT or provider calls. It requires:
 
 - complete runs;
-- exactly one valid score per expected case;
+- inference and score IDs matching the saved test set exactly;
+- valid metric counts and finite rates consistent with numerator / denominator
+  (absolute tolerance `1e-9`); malformed metrics are errors, not unavailable evidence;
 - identical tests, context, taxonomy, rubrics, and judge settings.
 
 The report includes:

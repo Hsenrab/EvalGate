@@ -9,7 +9,7 @@ from pathlib import Path
 import sys
 from typing import Any
 
-from evaluate_model import EvaluationError, _validate_scores
+from evaluate_model import EvaluationError, _validate_metric, _validate_scores
 
 
 METRIC_NAMES = (
@@ -125,27 +125,10 @@ def _load_run(path: Path) -> dict[str, Any]:
     if not isinstance(metrics, dict):
         raise ComparisonError(f"Run summary has no metrics: {run_path}")
     for metric_name in METRIC_NAMES:
-        metric = metrics.get(metric_name)
-        if not isinstance(metric, dict) or metric.get("status") not in {
-            "available",
-            "unavailable",
-        }:
-            raise ComparisonError(f"Run summary has invalid {metric_name}: {run_path}")
-        if metric["status"] == "available":
-            numerator = metric.get("numerator")
-            denominator = metric.get("denominator")
-            rate = metric.get("rate")
-            if (
-                not isinstance(numerator, int)
-                or isinstance(numerator, bool)
-                or not isinstance(denominator, int)
-                or isinstance(denominator, bool)
-                or denominator <= 0
-                or not 0 <= numerator <= denominator
-                or not isinstance(rate, (int, float))
-                or isinstance(rate, bool)
-            ):
-                raise ComparisonError(f"Run summary has invalid {metric_name}: {run_path}")
+        try:
+            _validate_metric(metrics.get(metric_name), metric_name)
+        except EvaluationError as exc:
+            raise ComparisonError(f"{exc}: {run_path}") from exc
 
     resolved = _load_json(run_path / "resolved-config.json", "resolved run config")
     candidate = resolved.get("candidate")
@@ -192,9 +175,14 @@ def _load_run(path: Path) -> dict[str, Any]:
     )
     scores_path = run_path / "native" / "evaluation" / "run" / "scores.jsonl"
     inference_rows = _read_jsonl(inference_path, "inference results")
+    test_by_id = _index_rows(
+        _read_jsonl(test_set_path, "saved test set"), expected_count, "saved test set"
+    )
     inference_by_id = _index_rows(inference_rows, expected_count, "inference results")
+    if set(inference_by_id) != set(test_by_id):
+        raise ComparisonError(f"Inference case IDs do not match the saved test set: {run_path}")
     try:
-        score_rows = _validate_scores(scores_path, set(inference_by_id))
+        score_rows = _validate_scores(scores_path, set(test_by_id))
     except (EvaluationError, OSError) as exc:
         raise ComparisonError(str(exc)) from exc
     scores_by_id = _index_rows(score_rows, expected_count, "scores")
