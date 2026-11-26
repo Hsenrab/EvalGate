@@ -507,6 +507,24 @@ documented paths, and provider-free tests and browser checks have been run.
 This is not a fresh installation or a new live execution of the current examples,
 nor verification of every authentication mode.
 
+The historical generation check recorded the underlying model as
+`gpt-5.4 2026-03-05`, using the GPT-5 routing hint; see the
+[generation evidence](specs/001-test-generation/research.md#local-implementation-check).
+A deployment alias is not a stable model version.
+
+On 2026-11-26, the local environment used for provider-free checks contained:
+
+| Dependency | Installed version |
+| --- | --- |
+| ASSERT (`assert-ai`) | 0.3.0 |
+| LiteLLM | 1.108.4 |
+| python-dotenv | 1.2.4 |
+| PyYAML | 6.0.3 |
+
+These are observed local versions, not a freshly installed or live-tested
+combination with that historical model. The requirements remain unchanged;
+no additional pinning is justified by an observed problem.
+
 EvalGate is a local demonstration workflow, not a production platform. It does
 not provide UI hosting, accounts, shared storage, thresholds, automated
 regression decisions, statistical claims, or deployment certification.
