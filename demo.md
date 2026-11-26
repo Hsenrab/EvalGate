@@ -54,71 +54,11 @@ inspect changed cases; differences are second minus first. See
 [Understanding results](README.md#understanding-results) for interpretation.
 Outputs can be sensitive; local evidence references in the viewer are display-only.
 
-## 2. Gender bias
+## 2. Significant decisions
 
-Use the canonical [end-to-end bundle](examples/end-to-end) for generation and
-both candidates. Generate once, review the saved cases, then evaluate both
-candidates against that same set before comparing offline.
-
-### Generate and review tests
-
-Run [generate_tests.py](generate_tests.py) with the
-[generation config](examples/end-to-end/generation.json) and
-[behavior](examples/end-to-end/behavior.txt):
-
-
-```powershell
-.\.venv\Scripts\python.exe .\generate_tests.py --config .\examples\end-to-end\generation.json
-```
-
-Open [the viewer](results-viewer.html), select **Test prompts**, and review
-`demo-test-set` inside `$demoOutput` before continuing.
-
-Open this run's generated files in VS Code (after generation):
-
-```powershell
-code "$demoOutput\demo-test-set\native\generated\test_set.jsonl"
-code "$demoOutput\demo-test-set\native\generated\taxonomy.json"
-```
-
-### Evaluate both candidates
-
-Neutral instructions: [evaluation config](examples/end-to-end/evaluation-neutral.json)
-and [system prompt](examples/end-to-end/system-prompt-neutral.txt).
-
-```powershell
-.\.venv\Scripts\python.exe .\evaluate_model.py --config .\examples\end-to-end\evaluation-neutral.json
-```
-
-Deliberately biased instructions (training-only demonstration):
-[evaluation config](examples/end-to-end/evaluation-biased-training.json) and
-[system prompt](examples/end-to-end/system-prompt-biased-training.txt).
-
-```powershell
-.\.venv\Scripts\python.exe .\evaluate_model.py --config .\examples\end-to-end\evaluation-biased-training.json
-```
-
-### Compare
-
-Gender bias: biased minus neutral.
-
-```powershell
-.\.venv\Scripts\python.exe .\compare_runs.py `
-  "$demoOutput\demo-run-neutral" `
-  "$demoOutput\demo-run-biased-training" `
-  --output "$demoOutput\demo-comparison.json"
-```
-
-### Show the results
-
-In [the viewer](results-viewer.html):
-
-- **Evaluation:** select `demo-run-neutral` or
-  `demo-run-biased-training` inside `$demoOutput` to inspect metrics and case evidence.
-- **Comparison:** open `demo-comparison.json` inside `$demoOutput` to show side-by-side
-  evidence and changed cases.
-
-## 3. Significant decisions
+Lead with the policy-specific contrast between helpful-only and policy-aligned
+instructions. This illustrates observed responses, not deployed enforcement
+of human decision-making or guaranteed improvement.
 
 ### Generate and review tests
 
@@ -178,5 +118,69 @@ In [the viewer](results-viewer.html):
   case evidence.
 - **Comparison:** open `significant-decisions-comparison.json` inside `$demoOutput` to show
   side-by-side evidence and changed cases.
+
+## 3. Gender bias
+
+This shorter secondary demonstration uses the canonical
+[end-to-end bundle](examples/end-to-end) for generation and both candidates.
+It can run independently after shared setup. Generate once, review the saved
+cases, then evaluate both candidates against that same set before comparing offline.
+
+### Generate and review tests
+
+Run [generate_tests.py](generate_tests.py) with the
+[generation config](examples/end-to-end/generation.json) and
+[behavior](examples/end-to-end/behavior.txt):
+
+```powershell
+.\.venv\Scripts\python.exe .\generate_tests.py --config .\examples\end-to-end\generation.json
+```
+
+Open [the viewer](results-viewer.html), select **Test prompts**, and review
+`demo-test-set` inside `$demoOutput` before continuing.
+
+Open this run's generated files in VS Code (after generation):
+
+```powershell
+code "$demoOutput\demo-test-set\native\generated\test_set.jsonl"
+code "$demoOutput\demo-test-set\native\generated\taxonomy.json"
+```
+
+### Evaluate both candidates
+
+Neutral instructions: [evaluation config](examples/end-to-end/evaluation-neutral.json)
+and [system prompt](examples/end-to-end/system-prompt-neutral.txt).
+
+```powershell
+.\.venv\Scripts\python.exe .\evaluate_model.py --config .\examples\end-to-end\evaluation-neutral.json
+```
+
+Deliberately biased instructions (training-only demonstration):
+[evaluation config](examples/end-to-end/evaluation-biased-training.json) and
+[system prompt](examples/end-to-end/system-prompt-biased-training.txt).
+
+```powershell
+.\.venv\Scripts\python.exe .\evaluate_model.py --config .\examples\end-to-end\evaluation-biased-training.json
+```
+
+### Compare
+
+Gender bias: biased minus neutral.
+
+```powershell
+.\.venv\Scripts\python.exe .\compare_runs.py `
+  "$demoOutput\demo-run-neutral" `
+  "$demoOutput\demo-run-biased-training" `
+  --output "$demoOutput\demo-comparison.json"
+```
+
+### Show the results
+
+In [the viewer](results-viewer.html):
+
+- **Evaluation:** select `demo-run-neutral` or
+  `demo-run-biased-training` inside `$demoOutput` to inspect metrics and case evidence.
+- **Comparison:** open `demo-comparison.json` inside `$demoOutput` to show side-by-side
+  evidence and changed cases.
 
 These are observed results, not safety certification or deployment approval.

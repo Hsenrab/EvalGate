@@ -18,6 +18,11 @@ The supported demo target is a single-turn model plus a system prompt, not a
 callable, an application endpoint, or a tool-using agent. For those broader
 evaluation workflows, see [ASSERT](https://github.com/responsibleai/ASSERT).
 
+For presentations, the [walkthrough](demo.md) leads with significant decisions
+(helpful-only versus policy-aligned instructions), followed by a shorter
+gender-bias example. Either example runs independently after shared setup;
+neither guarantees a particular contrast or deployed policy enforcement.
+
 ## What ASSERT owns and EvalGate adds
 
 ASSERT turns behavior requirements and application context into a structured
@@ -202,7 +207,7 @@ covers case-by-case necessity and proportionality rather than blanket adverse
 outcomes, using fictional scenarios.
 
 For generation, human review, both candidates, and offline comparison, follow
-the [significant decisions walkthrough](demo.md#3-significant-decisions) using
+the [significant decisions walkthrough](demo.md#2-significant-decisions) using
 the same authentication, deployment, and timestamp setup as the quick start.
 
 This example tests single-turn responses, not whether a deployed workflow
