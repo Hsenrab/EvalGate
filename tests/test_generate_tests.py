@@ -112,9 +112,12 @@ class GenerateTestsTests(unittest.TestCase):
             ):
                 generate_tests.generate(config_path, short_runner)
 
-            self.assertFalse((root / "output").exists())
+            output = root / "output"
+            self.assertTrue((output / "native" / "generated" / "test_set.jsonl").is_file())
+            self.assertTrue((output / "failed.json").is_file())
+            self.assertFalse((output / "complete.json").exists())
 
-    def test_child_failure_is_nonzero_and_cleans_owned_output(self) -> None:
+    def test_child_failure_retains_diagnostics_without_completion(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             config_path = self.config(root)
@@ -127,7 +130,13 @@ class GenerateTestsTests(unittest.TestCase):
             ):
                 generate_tests.generate(config_path, lambda _: failure)
 
-            self.assertFalse((root / "output").exists())
+            output = root / "output"
+            failed = json.loads((output / "failed.json").read_text())
+            self.assertIn("provider detail", failed["error"])
+            self.assertEqual("failed", failed["status"])
+            self.assertTrue((output / "assert-generation.yaml").is_file())
+            self.assertTrue((output / "resolved-config.json").is_file())
+            self.assertFalse((output / "complete.json").exists())
 
     def test_rejects_credential_fields_in_config(self) -> None:
         with tempfile.TemporaryDirectory() as temp:

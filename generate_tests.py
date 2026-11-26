@@ -9,7 +9,6 @@ import json
 import os
 from pathlib import Path
 import re
-import shutil
 import subprocess
 import sys
 from typing import Any, Callable
@@ -327,13 +326,15 @@ def generate(
             },
         )
         return output_folder, len(rows)
-    except Exception as original:
-        try:
-            shutil.rmtree(output_folder)
-        except OSError as cleanup_error:
-            raise GenerationError(
-                f"{original}; cleanup failed for {output_folder}: {cleanup_error}"
-            ) from original
+    except Exception as exc:
+        _write_json(
+            output_folder / "failed.json",
+            {
+                "status": "failed",
+                "assert_version": ASSERT_VERSION,
+                "error": str(exc),
+            },
+        )
         raise
 
 

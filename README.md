@@ -281,8 +281,8 @@ The config supplies:
 
 All relative paths resolve from the config file's directory. Generation writes
 `resolved-config.json`, native ASSERT artifacts, and a final `complete.json`.
-Failed or incomplete generation exits nonzero and normally removes output
-created by that invocation.
+Failed or incomplete generation exits nonzero and retains its configuration,
+available native artifacts, and `failed.json` for diagnosis, without `complete.json`.
 
 ### Evaluate the saved test set
 
@@ -470,11 +470,13 @@ file name; they do not overwrite evidence.
 
 Never include the credential value in an error report or issue.
 
-### Incomplete evaluation
+### Incomplete generation or evaluation
 
-Check the run's `failed.json`, native `manifest.json`, and any provider diagnostics.
-Use a new output folder after correcting the problem. A failed run is not a
-completed result.
+Check the destination's `failed.json`, available native artifacts (including
+`manifest.json` for evaluation), and provider diagnostics. Failed generation
+keeps partial tests and configuration rather than deleting them.
+Use a new output folder after correcting the problem; there is no automatic
+retry or resume. A failed run is not a completed result.
 
 ### Viewer limitations
 
