@@ -292,6 +292,8 @@ The report includes:
 - expected/scored counts;
 - side-by-side metrics and second-minus-first differences;
 - every case matched by ID, with changed cases first;
+- node relevance and violation outcomes, including changes that leave overall
+  dimensions unchanged; wording and confidence changes alone are not outcomes;
 - prompts, responses, judgments, and evidence references.
 
 The viewer intentionally accepts a validated `comparison.json`, not two raw

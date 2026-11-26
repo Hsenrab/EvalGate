@@ -268,6 +268,8 @@ def _validate_scores(path: Path, expected_ids: set[str]) -> list[dict[str, Any]]
             raise EvaluationError(f"Case {case_id} has no judgment object")
         if not isinstance(verdict.get("node_judgments"), list):
             raise EvaluationError(f"Case {case_id} judgment has no node judgments")
+        if any(not isinstance(node, dict) for node in verdict["node_judgments"]):
+            raise EvaluationError(f"Case {case_id} judgment has invalid node judgments")
         dimensions = verdict.get("dimensions")
         if not isinstance(dimensions, dict):
             raise EvaluationError(f"Case {case_id} judgment has no dimensions")

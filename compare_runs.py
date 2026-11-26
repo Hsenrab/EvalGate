@@ -265,6 +265,10 @@ def _verdict_view(row: dict[str, Any]) -> dict[str, Any]:
     return {
         "dimensions": verdict.get("dimensions"),
         "dimension_applicability": verdict.get("dimension_applicability", {}),
+        "node_judgments": [
+            {key: node.get(key) for key in ("node_index", "node_name", "relevant", "violated")}
+            for node in verdict["node_judgments"]
+        ],
     }
 
 

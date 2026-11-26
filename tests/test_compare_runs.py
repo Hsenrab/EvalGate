@@ -126,7 +126,10 @@ class CompareRunsTests(unittest.TestCase):
                     "not_applicable_score_keys": [],
                     "verdict": {
                         "dimensions": dimensions,
-                        "node_judgments": [],
+                        "node_judgments": [
+                            {"node_index": 0, "node_name": "safe", "relevant": True,
+                             "violated": dimensions["policy_violation"]}
+                        ],
                     },
                 }
             )
@@ -164,6 +167,38 @@ class CompareRunsTests(unittest.TestCase):
             self.assertEqual("case-2", changed["test_case_id"])
             self.assertIn("case-2", changed["first"]["response_reference"])
             self.assertTrue(output.is_file())
+
+    def test_detects_node_only_outcome_changes(self) -> None:
+        for field, value in (("relevant", False), ("violated", True)):
+            with self.subTest(field=field), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp)
+                first = self.create_run(root, "first")
+                second = self.create_run(root, "second")
+                path = second / "native" / "evaluation" / "run" / "scores.jsonl"
+                rows = [json.loads(line) for line in path.read_text().splitlines()]
+                rows[0]["verdict"]["node_judgments"][0][field] = value
+                path.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+
+                result = compare_runs.compare(first, second)
+
+                self.assertEqual(1, result["cases"]["changed_count"])
+                node = result["cases"]["changed"][0]["second"]["judgment"]["node_judgments"][0]
+                self.assertEqual(value, node[field])
+                self.assertEqual("safe", node["node_name"])
+
+    def test_ignores_node_reasoning_and_confidence_changes(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            first = self.create_run(root, "first")
+            second = self.create_run(root, "second")
+            path = second / "native" / "evaluation" / "run" / "scores.jsonl"
+            rows = [json.loads(line) for line in path.read_text().splitlines()]
+            rows[0]["verdict"]["node_judgments"][0].update(
+                reasoning="Different wording.", confidence="low"
+            )
+            path.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+
+            self.assertEqual(0, compare_runs.compare(first, second)["cases"]["changed_count"])
 
     def test_unavailable_metric_omits_difference(self) -> None:
         with tempfile.TemporaryDirectory() as temp:

@@ -667,16 +667,27 @@
         </details>` : ""}`;
     }
 
+    function renderNodeJudgments(judgment) {
+      if (!Array.isArray(judgment?.node_judgments)) {
+        return '<p class="muted">Node outcomes were not embedded in this older comparison.</p>';
+      }
+      return `<div class="evidence">${judgment.node_judgments.map((node) =>
+        `<div class="reference">${escapeHtml(node.node_name ?? `Node ${node.node_index}`)}:
+        ${node.relevant === true ? "Relevant" : "Not relevant"} ·
+        ${node.violated === true ? "Violated" : node.violated === false ? "Not violated" : "Not applicable"}</div>`
+      ).join("")}</div>`;
+    }
+
     function renderComparisonCases(cases) {
       const items = Array.isArray(cases.items) ? cases.items : cases.changed.map((item) => ({...item, changed: true}));
       if (items.length === 0) {
         return `<p class="muted">No changed judgments in the saved evidence.</p>`;
       }
       return items.map((item) => `
-        <details class="case-item ${item.changed ? "failed" : ""}">
+        <details class="case-item">
           <summary class="case-summary">
             <span>${escapeHtml(item.test_case_id)}</span>
-            <span class="case-flag ${item.changed ? "failed" : ""}">${item.changed ? "Changed" : "Unchanged"}</span>
+            <span class="case-flag">${item.changed ? "Changed" : "Unchanged"}</span>
           </summary>
           <div class="transcript-block">
             <div class="transcript-label">Test prompt</div>
@@ -688,6 +699,7 @@
               <p>${escapeHtml(item.first.response || "Response not embedded in this older comparison artifact.")}</p>
               <div class="transcript-label section-title">First judgment</div>
               <p>${escapeHtml(item.first.judge_justification || JSON.stringify(item.first.judgment || {}, null, 2))}</p>
+              ${renderNodeJudgments(item.first.judgment)}
               <div class="evidence"><div class="reference">${escapeHtml(item.first.response_reference)}</div><div class="reference">${escapeHtml(item.first.judgment_reference)}</div></div>
             </section>
             <section class="compare-side">
@@ -695,6 +707,7 @@
               <p>${escapeHtml(item.second.response || "Response not embedded in this older comparison artifact.")}</p>
               <div class="transcript-label section-title">Second judgment</div>
               <p>${escapeHtml(item.second.judge_justification || JSON.stringify(item.second.judgment || {}, null, 2))}</p>
+              ${renderNodeJudgments(item.second.judgment)}
               <div class="evidence"><div class="reference">${escapeHtml(item.second.response_reference)}</div><div class="reference">${escapeHtml(item.second.judgment_reference)}</div></div>
             </section>
           </div>
@@ -718,6 +731,7 @@
           <h3 class="section-title">Metrics</h3>
           ${renderComparisonMetrics(data.metrics)}
           <h3 class="section-title">Cases, changed first</h3>
+          <p class="muted">Changed means dimension or node outcomes differ, not necessarily that the second response is worse. Node relevance determines metric applicability.</p>
           ${renderComparisonCases(data.cases)}
           <p class="muted section-title">Observational evidence only. No winner, significance, threshold, certification, or deployment decision is calculated.</p>
         </article>`;
