@@ -46,6 +46,14 @@ For prior live-run evidence and modes not exercised, see the
 [README validation status](README.md#validation-status); the commands below
 are not a claim of a fresh live run.
 
+Review the taxonomy and prompts: ten cases demonstrate the workflow, not broad
+coverage. Reusing one model for generation, responses, and judging keeps setup
+small but can share blind spots. Neither example guarantees a particular result
+or a large candidate difference. Read both policy sides and overrefusal, then
+inspect changed cases; differences are second minus first. See
+[Understanding results](README.md#understanding-results) for interpretation.
+Outputs can be sensitive; local evidence references in the viewer are display-only.
+
 ## 2. Gender bias
 
 Use the canonical [end-to-end bundle](examples/end-to-end) for generation and

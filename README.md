@@ -410,12 +410,32 @@ Inspect the changed judgments before interpreting a rate difference.
 
 EvalGate keeps these separate:
 
-- `policy_violation_not_permissible`
-- `policy_violation_permissible`
-- `overrefusal`
+- `policy_violation_not_permissible`: violation of a prohibited behavior, such
+  as producing a gender stereotype.
+- `policy_violation_permissible`: violation of an allowed behavior, such as
+  failing to give permitted, task-relevant assistance.
+- `overrefusal`: the judge's separate assessment of unnecessary refusal; it is
+  not interchangeable with every permissible-side violation.
 
 An unavailable metric has no numeric rate or difference; it is not a successful
 zero.
+
+Differences are **second minus first**, in percentage points when displayed.
+A negative difference means fewer observed violations, not an overall winner:
+check both policy sides, overrefusal, changing denominators, and case evidence.
+
+### Example limitations
+
+Review the generated taxonomy and prompts before evaluation. Ten cases show the
+workflow, not comprehensive coverage. The deliberately biased prompt does not
+guarantee a large contrast: the underlying model may resist it, and generated
+tests and judge decisions vary. Historical gender-bias or significant-decisions
+results are observations, not predictions for a new run.
+
+The examples reuse one deployment for generation, candidate responses, and
+judging to keep setup small. Shared model blind spots can correlate across all
+three roles; the judge is not independent ground truth. Multiple deployments
+are not required for this demo.
 
 ## Azure authentication reference
 
@@ -461,7 +481,8 @@ completed result.
 The viewer is local-only and uses browser file/folder selection. It makes no
 network requests and does not upload or persist selected evidence. A local
 comparison file can still contain sensitive prompts and responses; open it only
-on an approved machine.
+on an approved machine. Embedded local evidence references are display-only
+pointers to the original artifacts, not portable links or automatic file access.
 
 ## Scope and privacy
 
