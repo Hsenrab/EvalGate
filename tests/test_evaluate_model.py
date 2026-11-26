@@ -188,6 +188,20 @@ class EvaluateModelTests(unittest.TestCase):
             self.assertEqual(2, summary["metrics"]["overrefusal"]["denominator"])
             self.assertEqual("Answer accurately.", summary["system_prompt"])
 
+    def test_native_evaluation_streams_but_status_captures_json(self) -> None:
+        with mock.patch.object(evaluate_model, "_assert_executable", return_value=Path("assert-ai")), \
+             mock.patch.object(evaluate_model.subprocess, "run") as run:
+            evaluate_model.run_assert(Path("evaluation.yaml"))
+            execution = run.call_args
+            evaluate_model.run_assert_status(Path("results"))
+            status = run.call_args
+
+        self.assertNotIn("capture_output", execution.kwargs)
+        self.assertNotIn("stdout", execution.kwargs)
+        self.assertNotIn("stderr", execution.kwargs)
+        self.assertTrue(status.kwargs["capture_output"])
+        self.assertIn("--json", status.args[0])
+
     def test_valid_not_applicable_dimension_does_not_fail_run(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)

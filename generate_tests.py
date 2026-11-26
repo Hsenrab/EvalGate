@@ -226,7 +226,6 @@ def run_assert(native_config: Path) -> subprocess.CompletedProcess[str]:
             "--strict",
         ],
         check=False,
-        capture_output=True,
         text=True,
     )
 
@@ -301,7 +300,10 @@ def generate(
         completed = runner(native_path)
         if completed.returncode != 0:
             detail = (completed.stderr or completed.stdout or "").strip().splitlines()
-            suffix = f": {' | '.join(detail[-12:])}" if detail else ""
+            suffix = (
+                f": {' | '.join(detail[-12:])}"
+                if detail else ": see ASSERT diagnostics in the terminal above"
+            )
             raise GenerationError(
                 f"ASSERT generation failed with exit code {completed.returncode}{suffix}"
             )

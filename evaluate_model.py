@@ -164,7 +164,6 @@ def run_assert(native_config: Path) -> subprocess.CompletedProcess[str]:
             "--strict",
         ],
         check=False,
-        capture_output=True,
         text=True,
     )
 
@@ -396,7 +395,10 @@ def _build_summary(
 
 def _failure_detail(completed: subprocess.CompletedProcess[str]) -> str:
     detail = (completed.stderr or completed.stdout or "").strip().splitlines()
-    return f": {' | '.join(detail[-12:])}" if detail else ""
+    return (
+        f": {' | '.join(detail[-12:])}"
+        if detail else ": see ASSERT diagnostics in the terminal above"
+    )
 
 
 def _prepare_output(

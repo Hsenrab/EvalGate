@@ -72,6 +72,15 @@ class GenerateTestsTests(unittest.TestCase):
             self.assertEqual("A support assistant.", resolved["context"])
             self.assertIn("assert-generation.yaml", {p.name for p in output.iterdir()})
 
+    def test_native_generation_does_not_capture_progress(self) -> None:
+        with mock.patch.object(generate_tests, "_assert_executable", return_value=Path("assert-ai")), \
+             mock.patch.object(generate_tests.subprocess, "run") as run:
+            generate_tests.run_assert(Path("generation.yaml"))
+
+        self.assertNotIn("capture_output", run.call_args.kwargs)
+        self.assertNotIn("stdout", run.call_args.kwargs)
+        self.assertNotIn("stderr", run.call_args.kwargs)
+
     def test_rejects_existing_output_without_calling_assert(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)

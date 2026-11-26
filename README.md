@@ -478,6 +478,11 @@ keeps partial tests and configuration rather than deleting them.
 Use a new output folder after correcting the problem; there is no automatic
 retry or resume. A failed run is not a completed result.
 
+Generation and evaluation display ASSERT's native stdout/stderr directly while
+it runs. Inspect terminal diagnostics for provider errors; they are not copied
+into a separate log file. The status query still captures JSON internally for
+summary validation.
+
 ### Viewer limitations
 
 The viewer is local-only and uses browser file/folder selection. It makes no
