@@ -23,6 +23,7 @@ from generate_tests import (
     _resolve_env,
     _resolve_model_names,
     _validate_test_set,
+    run_assert,
 )
 
 
@@ -152,20 +153,6 @@ def load_evaluation_config(config_path: Path) -> tuple[dict[str, Any], Path, Pat
         "assert_version": ASSERT_VERSION,
     }
     return resolved, test_set_folder, output_folder, system_prompt
-
-
-def run_assert(native_config: Path) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
-        [
-            str(_assert_executable()),
-            "run",
-            "--config",
-            str(native_config),
-            "--strict",
-        ],
-        check=False,
-        text=True,
-    )
 
 
 def run_assert_status(results_dir: Path) -> subprocess.CompletedProcess[str]:

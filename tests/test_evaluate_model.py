@@ -190,6 +190,7 @@ class EvaluateModelTests(unittest.TestCase):
 
     def test_native_evaluation_streams_but_status_captures_json(self) -> None:
         with mock.patch.object(evaluate_model, "_assert_executable", return_value=Path("assert-ai")), \
+             mock.patch("generate_tests._assert_executable", return_value=Path("assert-ai")), \
              mock.patch.object(evaluate_model.subprocess, "run") as run:
             evaluate_model.run_assert(Path("evaluation.yaml"))
             execution = run.call_args
