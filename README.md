@@ -18,6 +18,27 @@ The supported demo target is a single-turn model plus a system prompt, not a
 callable, an application endpoint, or a tool-using agent. For those broader
 evaluation workflows, see [ASSERT](https://github.com/responsibleai/ASSERT).
 
+## What ASSERT owns and EvalGate adds
+
+ASSERT turns behavior requirements and application context into a structured
+taxonomy and generated tests, executes those tests against a target, and uses
+an LLM judge to produce scored evidence. EvalGate invokes that pipeline rather
+than implementing its own generator, judge, or metric definitions.
+
+| Area | ASSERT | EvalGate |
+| --- | --- | --- |
+| Taxonomy and tests | Systematization and test generation | File/config conveniences, requested-count checks, and a human-review workflow |
+| Execution and judging | Candidate execution and LLM judgment | Separate generation/evaluation commands, saved-input copies and integrity checks |
+| Authentication | Provider integration and Azure credential handling | Environment-based configuration; no separate authentication implementation |
+| Metrics | Applicability rules, counts, and rates | Compact summaries and validation of metric consistency |
+| Comparison | Native aggregate and category-level comparison | Compatibility-checked, self-contained per-case evidence with second-minus-first differences |
+| Viewing | Native local viewer using Node.js tooling | Standalone local HTML viewer requiring no Node.js setup |
+
+This repository exists as a compact, Azure-oriented teaching workflow with
+reviewable steps and a no-Node viewer, not because generation, evaluation,
+comparison, or viewing are unique to EvalGate. Use ASSERT directly when its
+broader workflow better fits your target.
+
 ## Quick start
 
 This path uses the tracked, non-sensitive
