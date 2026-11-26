@@ -162,6 +162,30 @@ class GenerateTestsTests(unittest.TestCase):
                 resolved["pipeline"]["systematize"]["model"]["name"],
             )
 
+    def test_generates_in_timestamped_output_folder(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            config_path = self.config(root, "${EVALGATE_DEMO_TIMESTAMP}/tests")
+            with mock.patch.dict(
+                "os.environ", {"EVALGATE_DEMO_TIMESTAMP": "20261126-095405"}
+            ):
+                output, count = generate_tests.generate(config_path, self.success_runner)
+            self.assertEqual((root / "20261126-095405" / "tests").resolve(), output)
+            self.assertEqual(10, count)
+            resolved = json.loads((output / "resolved-config.json").read_text())
+            self.assertEqual(str(output), resolved["output_folder"])
+
+    def test_rejects_missing_output_timestamp(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            config_path = self.config(root, "${EVALGATE_DEMO_TIMESTAMP}/tests")
+            with mock.patch.dict("os.environ", {}, clear=True):
+                with self.assertRaisesRegex(
+                    generate_tests.GenerationError,
+                    r"EVALGATE_DEMO_TIMESTAMP.*config.output_folder.*not set",
+                ):
+                    generate_tests.load_generation_config(config_path)
+
 
 if __name__ == "__main__":
     unittest.main()

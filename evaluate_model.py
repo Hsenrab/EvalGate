@@ -19,6 +19,7 @@ from generate_tests import (
     _assert_executable,
     _reject_credential_fields,
     _load_environment,
+    _resolve_env,
     _resolve_model_names,
     _validate_test_set,
 )
@@ -81,6 +82,9 @@ def load_evaluation_config(config_path: Path) -> tuple[dict[str, Any], Path, Pat
     config = copy.deepcopy(raw)
     try:
         _resolve_model_names(config)
+        for key in ("test_set_folder", "output_folder"):
+            if isinstance(config.get(key), str):
+                config[key] = _resolve_env(config[key], f"config.{key}")
     except GenerationError as exc:
         raise EvaluationError(str(exc)) from exc
 

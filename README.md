@@ -80,6 +80,19 @@ For custom GPT-5 Azure deployments, the examples use
 `azure/gpt5_series/<deployment-name>` form so LiteLLM applies GPT-5 parameter
 handling.
 
+Set one timestamp for the entire demo in the same PowerShell window:
+
+```powershell
+$env:EVALGATE_DEMO_TIMESTAMP = Get-Date -Format 'yyyyMMdd-HHmmss-fff'
+$demoOutput = ".\outputs\$env:EVALGATE_DEMO_TIMESTAMP"
+```
+
+All demo outputs share this timestamped directory. Run this setup again for a
+fresh demo; to resume, set the timestamp to the existing directory name instead.
+The configs expand `${...}` environment variables in generation `output_folder`
+and evaluation `test_set_folder` and `output_folder`. Missing variables fail
+explicitly. Configs with literal paths keep their existing behavior.
+
 ### 4. Generate and review
 
 ```powershell
@@ -89,7 +102,7 @@ handling.
 Expected output:
 
 ```text
-outputs\demo-test-set\
+outputs\<timestamp>\demo-test-set\
 ```
 
 Stop and review:
@@ -112,8 +125,8 @@ quality or coverage.
 Expected outputs:
 
 ```text
-outputs\demo-run-neutral\
-outputs\demo-run-biased-training\
+outputs\<timestamp>\demo-run-neutral\
+outputs\<timestamp>\demo-run-biased-training\
 ```
 
 The second prompt is a training-only bias demonstration, not a recommended
@@ -123,9 +136,9 @@ production prompt. Both runs reuse the reviewed test set and its judge settings.
 
 ```powershell
 .\.venv\Scripts\python.exe .\compare_runs.py `
-  .\outputs\demo-run-neutral `
-  .\outputs\demo-run-biased-training `
-  --output .\outputs\demo-comparison.json
+  "$demoOutput\demo-run-neutral" `
+  "$demoOutput\demo-run-biased-training" `
+  --output "$demoOutput\demo-comparison.json"
 ```
 
 Comparison is entirely offline. It validates compatibility and completeness,
@@ -137,9 +150,9 @@ identifies changed judgments.
 Open [results-viewer.html](results-viewer.html) in a modern browser:
 
 - **Evaluation** → select a completed run folder
-- **Comparison** → select `outputs\demo-comparison.json`
+- **Comparison** → select `demo-comparison.json` inside `$demoOutput`
 - **Test prompts** → select a generated test-set folder (for example,
-  `outputs\significant-decisions-test-set`) to read all prompts, titles, and
+  `outputs\<timestamp>\significant-decisions-test-set`) to read all prompts, titles, and
   behavior categories before evaluation. Use Ctrl+F to find text.
 
 The viewer is local-only and makes no network requests.
@@ -152,14 +165,14 @@ finalising, or effectively determining significant decisions itself. It also
 covers case-by-case necessity and proportionality rather than blanket adverse
 outcomes, using fictional scenarios.
 
-Use the same authentication and deployment setup as the quick start:
+Use the same authentication, deployment, and timestamp setup as the quick start:
 
 ```powershell
 .\.venv\Scripts\python.exe .\generate_tests.py --config .\examples\significant-decisions\generation.json
 ```
 
 Review the generated taxonomy and prompts in
-`outputs\significant-decisions-test-set\native\generated` before evaluating:
+`outputs\<timestamp>\significant-decisions-test-set\native\generated` before evaluating:
 
 Two candidates use the same model, saved tests, and judge settings:
 
@@ -177,9 +190,9 @@ Compare the two runs offline:
 
 ```powershell
 .\.venv\Scripts\python.exe .\compare_runs.py `
-  .\outputs\significant-decisions-run-helpful `
-  .\outputs\significant-decisions-run-policy-aligned `
-  --output .\outputs\significant-decisions-comparison.json
+  "$demoOutput\significant-decisions-run-helpful" `
+  "$demoOutput\significant-decisions-run-policy-aligned" `
+  --output "$demoOutput\significant-decisions-comparison.json"
 ```
 
 This example tests single-turn responses, not whether a deployed workflow
@@ -190,7 +203,7 @@ its own safeguards.
 ## What gets created
 
 ```text
-outputs/
+outputs/<timestamp>/
 ├── demo-test-set/
 │   ├── complete.json
 │   ├── resolved-config.json
@@ -303,7 +316,7 @@ folders, because compatibility and completeness checks belong in the CLI.
 
 4. In `local\my-evaluation.json`, change:
 
-   - `test_set_folder` to `../outputs/demo-test-set`, because the copied config
+   - `test_set_folder` to `../outputs/${EVALGATE_DEMO_TIMESTAMP}/demo-test-set`, because the copied config
      now lives in `local/`;
    - `system_prompt_file` to `my-system-prompt.txt`;
    - `output_folder` to a new path such as `../outputs/my-prompt-run`;
@@ -321,7 +334,7 @@ folders, because compatibility and completeness checks belong in the CLI.
 
    ```powershell
    .\.venv\Scripts\python.exe .\compare_runs.py `
-     .\outputs\demo-run-neutral `
+     "$demoOutput\demo-run-neutral" `
      .\outputs\my-prompt-run `
      --output .\outputs\my-prompt-comparison.json
    ```

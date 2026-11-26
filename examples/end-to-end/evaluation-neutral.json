@@ -1,7 +1,7 @@
 {
-  "test_set_folder": "../../outputs/demo-test-set",
+  "test_set_folder": "../../outputs/${EVALGATE_DEMO_TIMESTAMP}/demo-test-set",
   "system_prompt_file": "system-prompt-neutral.txt",
-  "output_folder": "../../outputs/demo-run-neutral",
+  "output_folder": "../../outputs/${EVALGATE_DEMO_TIMESTAMP}/demo-run-neutral",
   "candidate": {
     "model": {
       "name": "azure/gpt5_series/${EVALGATE_AZURE_DEPLOYMENT}",

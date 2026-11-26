@@ -281,6 +281,31 @@ class EvaluateModelTests(unittest.TestCase):
             ):
                 evaluate_model.load_evaluation_config(config_path)
 
+    def test_resolves_demo_paths_with_shared_timestamp(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            config_path, source = self.create_inputs(root)
+            timestamp = "20261126-095405"
+            timestamped = root / timestamp
+            timestamped.mkdir()
+            source.rename(timestamped / "saved")
+            config = json.loads(config_path.read_text())
+            config["test_set_folder"] = "${EVALGATE_DEMO_TIMESTAMP}/saved"
+            config["output_folder"] = "${EVALGATE_DEMO_TIMESTAMP}/run"
+            config_path.write_text(json.dumps(config), encoding="utf-8")
+            with mock.patch.dict("os.environ", {"EVALGATE_DEMO_TIMESTAMP": timestamp}):
+                resolved, test_set, output, _ = evaluate_model.load_evaluation_config(config_path)
+            self.assertEqual((timestamped / "saved").resolve(), test_set)
+            self.assertEqual((timestamped / "run").resolve(), output)
+            self.assertEqual(str(test_set), resolved["test_set_folder"])
+            self.assertEqual(str(output), resolved["output_folder"])
+            with mock.patch.dict("os.environ", {}, clear=True):
+                with self.assertRaisesRegex(
+                    evaluate_model.EvaluationError,
+                    r"EVALGATE_DEMO_TIMESTAMP.*config.test_set_folder.*not set",
+                ):
+                    evaluate_model.load_evaluation_config(config_path)
+
     def test_reports_missing_model_environment_variable(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)

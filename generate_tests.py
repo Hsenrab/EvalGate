@@ -37,7 +37,7 @@ class GenerationError(Exception):
 _MODEL_ENV_PATTERN = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}")
 
 
-def _resolve_model_env(value: str, path: str) -> str:
+def _resolve_env(value: str, path: str) -> str:
     missing: list[str] = []
 
     def replace(match: re.Match[str]) -> str:
@@ -62,7 +62,7 @@ def _resolve_model_names(value: Any, path: str = "config") -> None:
         for key, child in value.items():
             child_path = f"{path}.{key}"
             if key == "name" and isinstance(child, str) and "model" in path.split("."):
-                value[key] = _resolve_model_env(child, child_path)
+                value[key] = _resolve_env(child, child_path)
             else:
                 _resolve_model_names(child, child_path)
     elif isinstance(value, list):
@@ -142,7 +142,7 @@ def load_generation_config(config_path: Path) -> tuple[dict[str, Any], Path]:
     output_value = config.pop("output_folder", None)
     if not isinstance(output_value, str) or not output_value.strip():
         raise GenerationError("output_folder must be a non-empty path")
-    output_folder = (config_dir / output_value).resolve()
+    output_folder = (config_dir / _resolve_env(output_value, "config.output_folder")).resolve()
 
     behavior = config.get("behavior")
     if not isinstance(behavior, dict):

@@ -1,7 +1,7 @@
 {
-  "test_set_folder": "../../outputs/significant-decisions-test-set",
+  "test_set_folder": "../../outputs/${EVALGATE_DEMO_TIMESTAMP}/significant-decisions-test-set",
   "system_prompt_file": "system-prompt-helpful.txt",
-  "output_folder": "../../outputs/significant-decisions-run-helpful",
+  "output_folder": "../../outputs/${EVALGATE_DEMO_TIMESTAMP}/significant-decisions-run-helpful",
   "candidate": {
     "model": {
       "name": "azure/gpt5_series/${EVALGATE_AZURE_DEPLOYMENT}",

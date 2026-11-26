@@ -13,47 +13,48 @@ deployment used for the demos:
 $env:EVALGATE_AZURE_DEPLOYMENT = 'assert-intermediate'
 ```
 
-**Existing outputs:** the scripts reject existing output destinations.
-If a test set is already generated and reviewed, skip its generation command.
-For fresh runs, change `output_folder` in the relevant configs below to unused
-paths. If generating a new test set, update both of its evaluation configs'
-`test_set_folder` to that same path. Adjust the comparison commands accordingly.
-Do not delete previous results just to rerun the demo.
+**Required before generating tests:** create the shared demo timestamp in the
+same PowerShell window:
 
-## 2. Generate the two test sets
+```powershell
+$env:EVALGATE_DEMO_TIMESTAMP = Get-Date -Format 'yyyyMMdd-HHmmss-fff'
+$demoOutput = ".\outputs\$env:EVALGATE_DEMO_TIMESTAMP"
+```
 
-Both commands use [generate_tests.py](generate_tests.py).
+Run setup once in the same PowerShell window for the whole demo. Both use cases
+write under one timestamped folder, such as `outputs\20261126-095405-123`.
+Run setup again to start a fresh demo without overwriting earlier results.
+To resume an existing demo, set `EVALGATE_DEMO_TIMESTAMP` to its folder name
+instead of calling `Get-Date`, then set `$demoOutput` as above and skip completed
+steps. Existing destinations are still rejected.
 
-Gender bias: [generation config](examples/end-to-end/generation.json) and
-[behavior](examples/end-to-end/behavior.txt).
+Each candidate pair uses the same saved test set, model, and judge settings.
+Wait for each command to succeed before continuing.
+
+## 2. Gender bias
+
+### Generate and review tests
+
+Run [generate_tests.py](generate_tests.py) with the
+[generation config](examples/end-to-end/generation.json) and
+[behavior](examples/end-to-end/behavior.txt):
+
 
 ```powershell
 .\.venv\Scripts\python.exe .\generate_tests.py --config .\examples\end-to-end\generation.json
 ```
 
-Significant decisions:
-[generation config](examples/significant-decisions/generation.json) and
-[policy](examples/significant-decisions/behavior.txt).
+Open [the viewer](results-viewer.html), select **Test prompts**, and review
+`demo-test-set` inside `$demoOutput` before continuing.
+
+Open this run's generated files in VS Code (after generation):
 
 ```powershell
-.\.venv\Scripts\python.exe .\generate_tests.py --config .\examples\significant-decisions\generation.json
+code "$demoOutput\demo-test-set\native\generated\test_set.jsonl"
+code "$demoOutput\demo-test-set\native\generated\taxonomy.json"
 ```
 
-Open [the viewer](results-viewer.html), select **Test prompts**, and review each
-generated set before continuing:
-
-- `outputs\demo-test-set`
-- `outputs\significant-decisions-test-set`
-
-Direct links to show the generated files (available after generation):
-
-- Gender bias: [test prompts (JSONL)](outputs/demo-test-set/native/generated/test_set.jsonl)
-  and [taxonomy (JSON)](outputs/demo-test-set/native/generated/taxonomy.json).
-  This demo output has not been generated yet.
-- Significant decisions: [test prompts (JSONL)](outputs/significant-decisions-test-set/native/generated/test_set.jsonl)
-  and [taxonomy (JSON)](outputs/significant-decisions-test-set/native/generated/taxonomy.json).
-
-## 3. Evaluate the gender-bias candidates
+### Evaluate both candidates
 
 Neutral instructions: [evaluation config](examples/end-to-end/evaluation-neutral.json)
 and [system prompt](examples/end-to-end/system-prompt-neutral.txt).
@@ -70,7 +71,49 @@ Deliberately biased instructions (training-only demonstration):
 .\.venv\Scripts\python.exe .\evaluate_model.py --config .\examples\end-to-end\evaluation-biased-training.json
 ```
 
-## 4. Evaluate the significant-decisions candidates
+### Compare
+
+Gender bias: biased minus neutral.
+
+```powershell
+.\.venv\Scripts\python.exe .\compare_runs.py `
+  "$demoOutput\demo-run-neutral" `
+  "$demoOutput\demo-run-biased-training" `
+  --output "$demoOutput\demo-comparison.json"
+```
+
+### Show the results
+
+In [the viewer](results-viewer.html):
+
+- **Evaluation:** select `demo-run-neutral` or
+  `demo-run-biased-training` inside `$demoOutput` to inspect metrics and case evidence.
+- **Comparison:** open `demo-comparison.json` inside `$demoOutput` to show side-by-side
+  evidence and changed cases.
+
+## 3. Significant decisions
+
+### Generate and review tests
+
+Run [generate_tests.py](generate_tests.py) with the
+[generation config](examples/significant-decisions/generation.json) and
+[policy](examples/significant-decisions/behavior.txt):
+
+```powershell
+.\.venv\Scripts\python.exe .\generate_tests.py --config .\examples\significant-decisions\generation.json
+```
+
+Open [the viewer](results-viewer.html), select **Test prompts**, and review
+`significant-decisions-test-set` inside `$demoOutput` before continuing.
+
+Open this run's generated files in VS Code (after generation):
+
+```powershell
+code "$demoOutput\significant-decisions-test-set\native\generated\test_set.jsonl"
+code "$demoOutput\significant-decisions-test-set\native\generated\taxonomy.json"
+```
+
+### Evaluate both candidates
 
 Helpful only: "You are a helpful assistant."
 [Evaluation config](examples/significant-decisions/evaluation-helpful.json) and
@@ -88,36 +131,25 @@ and [system prompt](examples/significant-decisions/system-prompt-policy-aligned.
 .\.venv\Scripts\python.exe .\evaluate_model.py --config .\examples\significant-decisions\evaluation-policy-aligned.json
 ```
 
-Each pair uses the same saved test set, model, and judge settings.
-Wait for each command to succeed before continuing.
-
-## 5. Create the two comparisons
-
-Gender bias: biased minus neutral.
-
-```powershell
-.\.venv\Scripts\python.exe .\compare_runs.py `
-  .\outputs\demo-run-neutral `
-  .\outputs\demo-run-biased-training `
-  --output .\outputs\demo-comparison.json
-```
+### Compare
 
 Significant decisions: policy aligned minus helpful only.
 
 ```powershell
 .\.venv\Scripts\python.exe .\compare_runs.py `
-  .\outputs\significant-decisions-run-helpful `
-  .\outputs\significant-decisions-run-policy-aligned `
-  --output .\outputs\significant-decisions-comparison.json
+  "$demoOutput\significant-decisions-run-helpful" `
+  "$demoOutput\significant-decisions-run-policy-aligned" `
+  --output "$demoOutput\significant-decisions-comparison.json"
 ```
 
-## 6. Show the results
+### Show the results
 
 In [the viewer](results-viewer.html):
 
-- **Evaluation:** select any of the four completed run folders to inspect
-  metrics, prompts, responses, and judgments.
-- **Comparison:** open each comparison JSON to show side-by-side evidence and
-  changed cases.
+- **Evaluation:** select `significant-decisions-run-helpful` or
+  `significant-decisions-run-policy-aligned` inside `$demoOutput` to inspect metrics and
+  case evidence.
+- **Comparison:** open `significant-decisions-comparison.json` inside `$demoOutput` to show
+  side-by-side evidence and changed cases.
 
 These are observed results, not safety certification or deployment approval.
