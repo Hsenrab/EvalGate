@@ -2,6 +2,8 @@
 
 ## Scope and simplicity
 
+- Compose ASSERT rather than rebuilding generation, execution, judging, authentication, or metric definitions.
+- Preserve saved evaluation inputs and traceable results; incomplete or unavailable evidence must never look like a successful zero.
 - Read the relevant requirements and existing code before making changes. Surface conflicts rather than silently choosing between them.
 - Implement only the requested scope. Do not treat planning or review requests as permission to implement.
 - Prefer the simplest working solution. Avoid speculative abstractions, defensive layers, infrastructure, and unrelated fixes.

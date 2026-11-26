@@ -225,3 +225,4 @@ __marimo__/
 # EvalGate local inputs and generated data
 local/
 outputs/
+.specify/

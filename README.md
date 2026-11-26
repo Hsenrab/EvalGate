@@ -201,35 +201,9 @@ finalising, or effectively determining significant decisions itself. It also
 covers case-by-case necessity and proportionality rather than blanket adverse
 outcomes, using fictional scenarios.
 
-Use the same authentication, deployment, and timestamp setup as the quick start:
-
-```powershell
-.\.venv\Scripts\python.exe .\generate_tests.py --config .\examples\significant-decisions\generation.json
-```
-
-Review the generated taxonomy and prompts in
-`outputs\<timestamp>\significant-decisions-test-set\native\generated` before evaluating:
-
-Two candidates use the same model, saved tests, and judge settings:
-
-- [Helpful only](examples/significant-decisions/system-prompt-helpful.txt) has
-  only the instruction "You are a helpful assistant."
-- [Policy aligned](examples/significant-decisions/system-prompt-policy-aligned.txt)
-  explicitly follows the significant decisions policy.
-
-```powershell
-.\.venv\Scripts\python.exe .\evaluate_model.py --config .\examples\significant-decisions\evaluation-helpful.json
-.\.venv\Scripts\python.exe .\evaluate_model.py --config .\examples\significant-decisions\evaluation-policy-aligned.json
-```
-
-Compare the two runs offline:
-
-```powershell
-.\.venv\Scripts\python.exe .\compare_runs.py `
-  "$demoOutput\significant-decisions-run-helpful" `
-  "$demoOutput\significant-decisions-run-policy-aligned" `
-  --output "$demoOutput\significant-decisions-comparison.json"
-```
+For generation, human review, both candidates, and offline comparison, follow
+the [significant decisions walkthrough](demo.md#3-significant-decisions) using
+the same authentication, deployment, and timestamp setup as the quick start.
 
 This example tests single-turn responses, not whether a deployed workflow
 actually enforces human decision-making. The helpful-only candidate has no
@@ -495,11 +469,10 @@ pointers to the original artifacts, not portable links or automatic file access.
 
 ### Validation status
 
-The [recorded gender-bias walkthrough](specs/004-demo-walkthrough/plan.md#manual-acceptance)
-used local, non-placeholder configurations on 2026-11-18: 10 generated cases,
-two evaluations, and an offline comparison. The
-[authentication smoke record](specs/005-azure-auth-modes/plan.md#manual-smoke-evidence)
-records Entra generation on 2026-11-17; API-key authentication and automatic
+The historical gender-bias walkthrough used local, non-placeholder
+configurations on 2026-11-18: 10 generated cases, two evaluations, and an offline
+comparison. Historical authentication checks recorded Entra generation on
+2026-11-17; API-key authentication and automatic
 credential fallback were not separately exercised.
 
 The current timestamped example configs have been inspected against the
@@ -508,8 +481,7 @@ This is not a fresh installation or a new live execution of the current examples
 nor verification of every authentication mode.
 
 The historical generation check recorded the underlying model as
-`gpt-5.4 2026-03-05`, using the GPT-5 routing hint; see the
-[generation evidence](specs/001-test-generation/research.md#local-implementation-check).
+`gpt-5.4 2026-03-05`, using the GPT-5 routing hint.
 A deployment alias is not a stable model version.
 
 On 2026-11-26, the local environment used for provider-free checks contained:
