@@ -6,12 +6,18 @@ Comparison and viewing are offline.
 
 ## 1. Setup
 
-Use the authentication setup in the [README](README.md), then select the
-deployment used for the demos:
+Follow the [README authentication and deployment setup](README.md#2-configure-authentication).
+Set `EVALGATE_AZURE_DEPLOYMENT` to your approved deployment name in the ignored
+root `.env`; keep an existing selection rather than replacing it with an
+author-specific deployment. Process environment values take precedence over
+`.env` values.
 
-```powershell
-$env:EVALGATE_AZURE_DEPLOYMENT = 'assert-intermediate'
-```
+The example configs assume a compatible GPT-5-family deployment and use
+`azure/gpt5_series/<deployment-name>` for LiteLLM parameter handling. For another
+model family, change the route and settings in all relevant configs as described
+in the [README](README.md#3-set-the-deployment).
+For Entra, use a valid `az login` in the correct tenant with the
+**Cognitive Services OpenAI User** role on the target Azure OpenAI resource.
 
 **Required before generating tests:** create the shared demo timestamp in the
 same PowerShell window:
@@ -29,7 +35,16 @@ instead of calling `Get-Date`, then set `$demoOutput` as above and skip complete
 steps. Existing destinations are still rejected.
 
 Each candidate pair uses the same saved test set, model, and judge settings.
-Wait for each command to succeed before continuing.
+Paths inside configs resolve relative to the config file, not the terminal.
+The tracked configs resolve outputs to the repository's shared
+`outputs\<timestamp>` folder. Wait for each command to succeed before continuing.
+
+These demos evaluate single-turn model responses with a system prompt, not
+callables, application endpoints, or tool-using agents. See
+[ASSERT](https://github.com/responsibleai/ASSERT) for broader workflows.
+For prior live-run evidence and modes not exercised, see the
+[README validation status](README.md#validation-status); the commands below
+are not a claim of a fresh live run.
 
 ## 2. Gender bias
 

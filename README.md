@@ -5,7 +5,7 @@ behavior-specific tests. It wraps a pinned
 [ASSERT](https://github.com/responsibleai/ASSERT) release so you can:
 
 1. **Generate once** — create and review a reusable single-turn test set.
-2. **Evaluate repeatedly** — run model, system-prompt, agent, or release
+2. **Evaluate repeatedly** — run model, system-prompt, or model-setting
    variants against the same saved cases and judge settings.
 3. **Compare offline** — inspect metric differences and changed case evidence
    without making additional model calls.
@@ -13,6 +13,10 @@ behavior-specific tests. It wraps a pinned
 EvalGate reports observed evidence. It does not assign deployment approval,
 statistical significance, safety certification, or an overall winner.
 Generation and evaluation make provider calls and may incur usage costs.
+
+The supported demo target is a single-turn model plus a system prompt, not a
+callable, an application endpoint, or a tool-using agent. For those broader
+evaluation workflows, see [ASSERT](https://github.com/responsibleai/ASSERT).
 
 ## Quick start
 
@@ -26,7 +30,8 @@ For commands covering both gender bias and significant decisions, see the
 
 - Python 3.11 or later
 - Git
-- An Azure OpenAI endpoint and a deployment you are approved to use
+- An Azure OpenAI endpoint and an approved GPT-5-family deployment compatible
+  with the examples' `azure/gpt5_series/` route
 - Azure CLI for Entra login, or an approved API key
 
 ### 1. Install
@@ -50,6 +55,9 @@ EVALGATE_AZURE_DEPLOYMENT=YOUR-DEPLOYMENT-NAME
 ```
 
 **Entra**
+
+The identity used by Azure CLI needs the **Cognitive Services OpenAI User** role
+on the target Azure OpenAI resource and a usable login in the correct tenant:
 
 ```powershell
 az login
@@ -76,9 +84,12 @@ reference it:
 - [evaluation-neutral.json](examples/end-to-end/evaluation-neutral.json)
 - [evaluation-biased-training.json](examples/end-to-end/evaluation-biased-training.json)
 
-For custom GPT-5 Azure deployments, the examples use
-`azure/gpt5_series/<deployment-name>` form so LiteLLM applies GPT-5 parameter
-handling.
+The examples assume a compatible GPT-5-family model and use
+`azure/gpt5_series/<deployment-name>` so LiteLLM applies GPT-5 parameter
+handling. Use your approved Azure deployment name, not the underlying model
+name. If selecting a different model family, update the model route and settings
+in the generation and evaluation configs together; changing only the deployment
+variable does not change this routing assumption.
 
 Set one timestamp for the entire demo in the same PowerShell window:
 
@@ -268,7 +279,7 @@ and exact prompt, then runs ASSERT inference and judging. A complete run writes
 `complete.json` and `summary.json`. A failed run remains for diagnosis with
 `failed.json` but never receives `complete.json`.
 
-Run this step as often as needed for a new model, prompt, agent release, or
+Run this step as often as needed for a new model, prompt, or
 configuration change. Each attempt uses a new output folder, so historical
 results remain separate.
 
@@ -406,8 +417,8 @@ file name; they do not overwrite evidence.
 ### Missing or invalid authentication
 
 - API key: verify `AZURE_API_KEY` is present in the process running EvalGate.
-- Entra: run `az login` and verify the identity has access to the Azure OpenAI
-  resource.
+- Entra: run `az login` in the correct tenant and verify the identity has the
+  Cognitive Services OpenAI User role on the target Azure OpenAI resource.
 - Default fallback: inspect the available `DefaultAzureCredential` sources.
 - Reinstall `requirements.txt` if `azure-identity` is missing.
 - Verify `AZURE_API_BASE` and `AZURE_API_VERSION`.
@@ -428,6 +439,20 @@ comparison file can still contain sensitive prompts and responses; open it only
 on an approved machine.
 
 ## Scope and privacy
+
+### Validation status
+
+The [recorded gender-bias walkthrough](specs/004-demo-walkthrough/plan.md#manual-acceptance)
+used local, non-placeholder configurations on 2026-11-18: 10 generated cases,
+two evaluations, and an offline comparison. The
+[authentication smoke record](specs/005-azure-auth-modes/plan.md#manual-smoke-evidence)
+records Entra generation on 2026-11-17; API-key authentication and automatic
+credential fallback were not separately exercised.
+
+The current timestamped example configs have been inspected against the
+documented paths, and provider-free tests and browser checks have been run.
+This is not a fresh installation or a new live execution of the current examples,
+nor verification of every authentication mode.
 
 EvalGate is a local demonstration workflow, not a production platform. It does
 not provide UI hosting, accounts, shared storage, thresholds, automated
