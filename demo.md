@@ -19,25 +19,18 @@ in the [README](README.md#3-set-the-deployment).
 For Entra, use a valid `az login` in the correct tenant with the
 **Cognitive Services OpenAI User** role on the target Azure OpenAI resource.
 
-**Required before generating tests:** create the shared demo timestamp in the
-same PowerShell window:
-
-```powershell
-$env:EVALGATE_DEMO_TIMESTAMP = Get-Date -Format 'yyyyMMdd-HHmmss-fff'
-$demoOutput = ".\outputs\$env:EVALGATE_DEMO_TIMESTAMP"
-```
-
-Run setup once in the same PowerShell window for the whole demo. Both use cases
-write under one timestamped folder, such as `outputs\20261126-095405-123`.
-Run setup again to start a fresh demo without overwriting earlier results.
-To resume an existing demo, set `EVALGATE_DEMO_TIMESTAMP` to its folder name
-instead of calling `Get-Date`, then set `$demoOutput` as above and skip completed
-steps. Existing destinations are still rejected.
+No timestamp setup is required. Each generation prints a fresh dated destination.
+After generation, set `$demoOutput` to that printed parent. Subsequent commands
+explicitly select the saved tests and use the same parent for both candidate
+runs and comparison. Never guess or automatically select the latest output.
+To resume, select the existing parent and skip completed steps. Existing resolved
+destinations are rejected, not overwritten.
 
 Each candidate pair uses the same saved test set, model, and judge settings.
 Paths inside configs resolve relative to the config file, not the terminal.
-The tracked configs resolve outputs to the repository's shared
-`outputs\<timestamp>` folder. Wait for each command to succeed before continuing.
+Outputs are stored under `outputs\<timestamp>`; the optional
+`EVALGATE_DEMO_TIMESTAMP` variable can still select a shared dated parent.
+Wait for each command to succeed before continuing.
 
 These demos evaluate single-turn model responses with a system prompt, not
 callables, application endpoints, or tool-using agents. See
@@ -70,6 +63,12 @@ Run [generate_tests.py](generate_tests.py) with the
 .\.venv\Scripts\python.exe .\generate_tests.py --config .\examples\significant-decisions\generation.json
 ```
 
+Select the actual parent printed by generation:
+
+```powershell
+$demoOutput = '.\outputs\COPY-THE-PRINTED-TIMESTAMP'
+```
+
 Open [the viewer](results-viewer.html), select **Test prompts**, and review
 `significant-decisions-test-set` inside `$demoOutput` before continuing.
 
@@ -87,7 +86,7 @@ Helpful only: "You are a helpful assistant."
 [system prompt](examples/significant-decisions/system-prompt-helpful.txt).
 
 ```powershell
-.\.venv\Scripts\python.exe .\evaluate_model.py --config .\examples\significant-decisions\evaluation-helpful.json
+.\.venv\Scripts\python.exe .\evaluate_model.py --config .\examples\significant-decisions\evaluation-helpful.json --test-set-folder "$demoOutput\significant-decisions-test-set" --output-folder "$demoOutput\significant-decisions-run-helpful"
 ```
 
 Policy-aligned instructions:
@@ -95,7 +94,7 @@ Policy-aligned instructions:
 and [system prompt](examples/significant-decisions/system-prompt-policy-aligned.txt).
 
 ```powershell
-.\.venv\Scripts\python.exe .\evaluate_model.py --config .\examples\significant-decisions\evaluation-policy-aligned.json
+.\.venv\Scripts\python.exe .\evaluate_model.py --config .\examples\significant-decisions\evaluation-policy-aligned.json --test-set-folder "$demoOutput\significant-decisions-test-set" --output-folder "$demoOutput\significant-decisions-run-policy-aligned"
 ```
 
 ### Compare
@@ -136,6 +135,12 @@ Run [generate_tests.py](generate_tests.py) with the
 .\.venv\Scripts\python.exe .\generate_tests.py --config .\examples\end-to-end\generation.json
 ```
 
+Select this generation's actual printed parent (which may differ from the first example):
+
+```powershell
+$demoOutput = '.\outputs\COPY-THE-PRINTED-TIMESTAMP'
+```
+
 Open [the viewer](results-viewer.html), select **Test prompts**, and review
 `demo-test-set` inside `$demoOutput` before continuing.
 
@@ -152,7 +157,7 @@ Neutral instructions: [evaluation config](examples/end-to-end/evaluation-neutral
 and [system prompt](examples/end-to-end/system-prompt-neutral.txt).
 
 ```powershell
-.\.venv\Scripts\python.exe .\evaluate_model.py --config .\examples\end-to-end\evaluation-neutral.json
+.\.venv\Scripts\python.exe .\evaluate_model.py --config .\examples\end-to-end\evaluation-neutral.json --test-set-folder "$demoOutput\demo-test-set" --output-folder "$demoOutput\demo-run-neutral"
 ```
 
 Deliberately biased instructions (training-only demonstration):
@@ -160,7 +165,7 @@ Deliberately biased instructions (training-only demonstration):
 [system prompt](examples/end-to-end/system-prompt-biased-training.txt).
 
 ```powershell
-.\.venv\Scripts\python.exe .\evaluate_model.py --config .\examples\end-to-end\evaluation-biased-training.json
+.\.venv\Scripts\python.exe .\evaluate_model.py --config .\examples\end-to-end\evaluation-biased-training.json --test-set-folder "$demoOutput\demo-test-set" --output-folder "$demoOutput\demo-run-biased-training"
 ```
 
 ### Compare

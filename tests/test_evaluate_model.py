@@ -11,7 +11,7 @@ import evaluate_model
 
 class EvaluateModelTests(unittest.TestCase):
     def create_inputs(
-        self, root: Path, *, case_count: int = 2, output_name: str = "run-01"
+        self, root: Path, *, case_count: int = 2, output_name: str = "20261126-000000/run-01"
     ) -> tuple[Path, Path]:
         source = root / "saved"
         source_native = source / "native" / "generated"
@@ -218,6 +218,39 @@ class EvaluateModelTests(unittest.TestCase):
             self.assertEqual("unavailable", summary["metrics"]["overrefusal"]["status"])
             self.assertTrue((output / "complete.json").is_file())
 
+    def test_explicit_saved_input_and_custom_outputs_are_preserved(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            config_path, source = self.create_inputs(root)
+            before = self.tree_hash(source)
+            config = json.loads(config_path.read_text())
+            config["test_set_folder"] = "${MISSING_TEST_SELECTION}"
+            config_path.write_text(json.dumps(config), encoding="utf-8")
+            destination = root / "custom" / "evaluation"
+            with mock.patch("generate_tests._timestamp", side_effect=[
+                "20261126-150001-000001", "20261126-150001-000002",
+                "20261126-150001-000001",
+            ]):
+                first, _ = evaluate_model.evaluate(
+                    config_path, self.successful_runner, self.status_runner,
+                    test_set_folder=source, output_folder=destination,
+                )
+                first_hashes = self.tree_hash(first)
+                second, _ = evaluate_model.evaluate(
+                    config_path, self.successful_runner, self.status_runner,
+                    test_set_folder=source, output_folder=destination,
+                )
+                with self.assertRaisesRegex(evaluate_model.EvaluationError, "already exists"):
+                    evaluate_model.evaluate(
+                        config_path, self.successful_runner, self.status_runner,
+                        test_set_folder=source, output_folder=destination,
+                    )
+
+            self.assertNotEqual(first, second)
+            self.assertEqual((root / "custom").resolve(), first.parent.parent)
+            self.assertEqual(before, self.tree_hash(source))
+            self.assertEqual(first_hashes, self.tree_hash(first))
+
     def test_duplicate_scores_retain_failed_run(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
@@ -233,8 +266,8 @@ class EvaluateModelTests(unittest.TestCase):
             with self.assertRaisesRegex(evaluate_model.EvaluationError, "duplicate"):
                 evaluate_model.evaluate(config_path, duplicate_runner, self.status_runner)
 
-            self.assertTrue((root / "run-01" / "failed.json").is_file())
-            self.assertFalse((root / "run-01" / "complete.json").exists())
+            self.assertTrue((root / "20261126-000000" / "run-01" / "failed.json").is_file())
+            self.assertFalse((root / "20261126-000000" / "run-01" / "complete.json").exists())
 
     def test_malformed_metrics_retain_failed_run(self) -> None:
         for metric in (
@@ -257,8 +290,8 @@ class EvaluateModelTests(unittest.TestCase):
                 with self.assertRaisesRegex(evaluate_model.EvaluationError, "Invalid metric overrefusal"):
                     evaluate_model.evaluate(config_path, self.successful_runner, malformed_status)
 
-                self.assertTrue((root / "run-01" / "failed.json").is_file())
-                self.assertFalse((root / "run-01" / "complete.json").exists())
+                self.assertTrue((root / "20261126-000000" / "run-01" / "failed.json").is_file())
+                self.assertFalse((root / "20261126-000000" / "run-01" / "complete.json").exists())
 
     def test_missing_scores_do_not_report_completion(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
@@ -274,14 +307,14 @@ class EvaluateModelTests(unittest.TestCase):
             with self.assertRaisesRegex(evaluate_model.EvaluationError, "case IDs"):
                 evaluate_model.evaluate(config_path, missing_runner, self.status_runner)
 
-            self.assertFalse((root / "run-01" / "complete.json").exists())
+            self.assertFalse((root / "20261126-000000" / "run-01" / "complete.json").exists())
 
     def test_existing_output_is_rejected_without_runner_call(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             config_path, _ = self.create_inputs(root)
-            existing = root / "run-01"
-            existing.mkdir()
+            existing = root / "20261126-000000" / "run-01"
+            existing.mkdir(parents=True)
             called = False
 
             def runner(_: Path) -> subprocess.CompletedProcess[str]:
@@ -304,7 +337,7 @@ class EvaluateModelTests(unittest.TestCase):
             with self.assertRaisesRegex(evaluate_model.EvaluationError, "exit code 2"):
                 evaluate_model.evaluate(config_path, lambda _: failure, self.status_runner)
 
-            failed = json.loads((root / "run-01" / "failed.json").read_text())
+            failed = json.loads((root / "20261126-000000" / "run-01" / "failed.json").read_text())
             self.assertEqual("failed", failed["status"])
 
     def test_rejects_credential_fields_in_config(self) -> None:

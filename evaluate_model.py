@@ -23,6 +23,8 @@ from generate_tests import (
     _resolve_env,
     _resolve_model_names,
     _validate_test_set,
+    _dated_output,
+    _resolve_output,
     run_assert,
 )
 
@@ -64,7 +66,11 @@ def _positive_int(value: Any, field: str) -> int | None:
     return value
 
 
-def load_evaluation_config(config_path: Path) -> tuple[dict[str, Any], Path, Path, str]:
+def load_evaluation_config(
+    config_path: Path,
+    test_set_folder: Path | None = None,
+    output_folder: Path | None = None,
+) -> tuple[dict[str, Any], Path, Path, str]:
     _load_environment(config_path)
     try:
         raw = json.loads(config_path.read_text(encoding="utf-8"))
@@ -82,11 +88,18 @@ def load_evaluation_config(config_path: Path) -> tuple[dict[str, Any], Path, Pat
 
     config_dir = config_path.resolve().parent
     config = copy.deepcopy(raw)
+    if test_set_folder is not None:
+        config["test_set_folder"] = str(test_set_folder.resolve())
+    if output_folder is not None:
+        config["output_folder"] = str(output_folder.resolve())
     try:
         _resolve_model_names(config)
         for key in ("test_set_folder", "output_folder"):
             if isinstance(config.get(key), str):
-                config[key] = _resolve_env(config[key], f"config.{key}")
+                config[key] = (
+                    _resolve_output(config[key]) if key == "output_folder"
+                    else _resolve_env(config[key], f"config.{key}")
+                )
     except GenerationError as exc:
         raise EvaluationError(str(exc)) from exc
 
@@ -110,7 +123,7 @@ def load_evaluation_config(config_path: Path) -> tuple[dict[str, Any], Path, Pat
     output_value = config.pop("output_folder", None)
     if not isinstance(output_value, str) or not output_value.strip():
         raise EvaluationError("output_folder must be a non-empty path")
-    output_folder = (config_dir / output_value).resolve()
+    output_folder = _dated_output((config_dir / output_value).resolve())
 
     candidate = config.pop("candidate", None)
     if not isinstance(candidate, dict) or not isinstance(candidate.get("model"), dict):
@@ -438,9 +451,12 @@ def evaluate(
     config_path: Path,
     runner: Callable[[Path], subprocess.CompletedProcess[str]] = run_assert,
     status_runner: Callable[[Path], subprocess.CompletedProcess[str]] = run_assert_status,
+    *,
+    test_set_folder: Path | None = None,
+    output_folder: Path | None = None,
 ) -> tuple[Path, int]:
     config, test_set_folder, output_folder, system_prompt = load_evaluation_config(
-        config_path
+        config_path, test_set_folder, output_folder
     )
     if output_folder.exists():
         raise EvaluationError(f"Output destination already exists: {output_folder}")
@@ -514,6 +530,7 @@ def evaluate(
     source_hashes = {name: _hash_file(path) for name, path in source_paths.items()}
 
     output_folder.mkdir(parents=True)
+    print(f"Evaluation output: {output_folder}", flush=True)
     try:
         native_path, suite_dir, prompt_hash = _prepare_output(
             output_folder,
@@ -595,9 +612,13 @@ def evaluate(
 def main() -> int:
     parser = argparse.ArgumentParser(description="Evaluate a model against saved tests")
     parser.add_argument("--config", required=True, type=Path, help="Path to JSON config")
+    parser.add_argument("--test-set-folder", type=Path, help="Saved test set overriding config (relative to current directory)")
+    parser.add_argument("--output-folder", type=Path, help="Output overriding config (relative to current directory)")
     args = parser.parse_args()
     try:
-        output_folder, count = evaluate(args.config)
+        output_folder, count = evaluate(
+            args.config, test_set_folder=args.test_set_folder, output_folder=args.output_folder
+        )
     except (EvaluationError, OSError) as exc:
         print(f"Evaluation failed: {exc}", file=sys.stderr)
         return 1

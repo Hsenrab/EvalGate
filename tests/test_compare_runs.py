@@ -1,8 +1,11 @@
 import hashlib
+import io
 import json
+from contextlib import redirect_stdout
 from pathlib import Path
 import tempfile
 import unittest
+from unittest import mock
 
 import compare_runs
 
@@ -147,7 +150,7 @@ class CompareRunsTests(unittest.TestCase):
             root = Path(temp)
             first = self.create_run(root, "first", first_rate=0.0)
             second = self.create_run(root, "second", first_rate=0.5, changed=True)
-            output = root / "comparison.json"
+            output = root / "20261126-000000" / "comparison.json"
 
             comparison = compare_runs.run(first, second, output)
 
@@ -344,7 +347,8 @@ class CompareRunsTests(unittest.TestCase):
                 for path in sorted(root.rglob("*"))
                 if path.is_file()
             ]
-            output = root / "comparison.json"
+            output = root / "20261126-000000" / "comparison.json"
+            output.parent.mkdir()
             output.write_text("existing", encoding="utf-8")
 
             with self.assertRaisesRegex(compare_runs.ComparisonError, "already exists"):
@@ -357,6 +361,45 @@ class CompareRunsTests(unittest.TestCase):
                 if path.is_file() and path != output
             ]
             self.assertEqual(before, after)
+
+    def test_custom_comparisons_get_unique_dated_folders_without_overwrite(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            first = self.create_run(root, "first")
+            second = self.create_run(root, "second")
+            output = root / "reports" / "comparison.json"
+            with mock.patch("generate_tests._timestamp", side_effect=[
+                "20261126-150001-000001", "20261126-150001-000002",
+                "20261126-150001-000001",
+            ]):
+                compare_runs.run(first, second, output)
+                saved = output.parent / "20261126-150001-000001" / output.name
+                before = saved.read_bytes()
+                compare_runs.run(first, second, output)
+                with self.assertRaisesRegex(compare_runs.ComparisonError, "already exists"):
+                    compare_runs.run(first, second, output)
+
+            self.assertEqual(before, saved.read_bytes())
+            self.assertTrue((output.parent / "20261126-150001-000002" / output.name).is_file())
+            self.assertFalse(output.exists())
+
+    def test_cli_reports_the_actual_dated_comparison_destination(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            first = self.create_run(root, "first")
+            second = self.create_run(root, "second")
+            output = root / "comparison.json"
+            console = io.StringIO()
+            with mock.patch("generate_tests._timestamp", return_value="20261126-150001-000001"), \
+                 mock.patch("sys.argv", [
+                     "compare_runs.py", str(first), str(second), "--output", str(output)
+                 ]), redirect_stdout(console):
+                result = compare_runs.main()
+
+            actual = output.parent / "20261126-150001-000001" / output.name
+            self.assertEqual(0, result)
+            self.assertTrue(actual.is_file())
+            self.assertIn(str(actual.resolve()), console.getvalue())
 
 
 if __name__ == "__main__":

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import copy
+from datetime import datetime
 from importlib.metadata import PackageNotFoundError, version
 import json
 import os
@@ -34,6 +35,24 @@ class GenerationError(Exception):
 
 
 _MODEL_ENV_PATTERN = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}")
+
+
+def _timestamp() -> str:
+    return datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+
+
+def _dated_output(folder: Path, *, is_file: bool = False) -> Path:
+    parts = folder.parent.parts if is_file else folder.parts
+    if any(re.search(r"(?:^|[-_])\d{8}-\d{6}(?:-\d{3,6})?(?:$|[-_])", part)
+           for part in parts):
+        return folder
+    return folder.parent / _timestamp() / folder.name
+
+
+def _resolve_output(value: str) -> str:
+    if "${EVALGATE_DEMO_TIMESTAMP}" in value and not os.environ.get("EVALGATE_DEMO_TIMESTAMP", "").strip():
+        value = value.replace("${EVALGATE_DEMO_TIMESTAMP}", _timestamp())
+    return _resolve_env(value, "config.output_folder")
 
 
 def _resolve_env(value: str, path: str) -> str:
@@ -141,7 +160,7 @@ def load_generation_config(config_path: Path) -> tuple[dict[str, Any], Path]:
     output_value = config.pop("output_folder", None)
     if not isinstance(output_value, str) or not output_value.strip():
         raise GenerationError("output_folder must be a non-empty path")
-    output_folder = (config_dir / _resolve_env(output_value, "config.output_folder")).resolve()
+    output_folder = _dated_output((config_dir / _resolve_output(output_value)).resolve())
 
     behavior = config.get("behavior")
     if not isinstance(behavior, dict):
@@ -289,6 +308,7 @@ def generate(
         raise GenerationError(f"Output destination already exists: {output_folder}")
 
     output_folder.mkdir(parents=True)
+    print(f"Generation output: {output_folder}", flush=True)
     try:
         _write_json(output_folder / "resolved-config.json", config)
         native_path = output_folder / "assert-generation.yaml"

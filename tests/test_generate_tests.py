@@ -9,7 +9,7 @@ import generate_tests
 
 
 class GenerateTestsTests(unittest.TestCase):
-    def config(self, root: Path, output_name: str = "output") -> Path:
+    def config(self, root: Path, output_name: str = "20261126-000000/output") -> Path:
         (root / "behavior.txt").write_text("Test support requests.", encoding="utf-8")
         (root / "context.txt").write_text("A support assistant.", encoding="utf-8")
         config = {
@@ -85,8 +85,8 @@ class GenerateTestsTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             config_path = self.config(root)
-            existing = root / "output"
-            existing.mkdir()
+            existing = root / "20261126-000000" / "output"
+            existing.mkdir(parents=True)
             runner = mock.Mock()
 
             with self.assertRaises(generate_tests.GenerationError):
@@ -121,7 +121,7 @@ class GenerateTestsTests(unittest.TestCase):
             ):
                 generate_tests.generate(config_path, short_runner)
 
-            output = root / "output"
+            output = root / "20261126-000000" / "output"
             self.assertTrue((output / "native" / "generated" / "test_set.jsonl").is_file())
             self.assertTrue((output / "failed.json").is_file())
             self.assertFalse((output / "complete.json").exists())
@@ -139,7 +139,7 @@ class GenerateTestsTests(unittest.TestCase):
             ):
                 generate_tests.generate(config_path, lambda _: failure)
 
-            output = root / "output"
+            output = root / "20261126-000000" / "output"
             failed = json.loads((output / "failed.json").read_text())
             self.assertIn("provider detail", failed["error"])
             self.assertEqual("failed", failed["status"])
@@ -193,16 +193,35 @@ class GenerateTestsTests(unittest.TestCase):
             resolved = json.loads((output / "resolved-config.json").read_text())
             self.assertEqual(str(output), resolved["output_folder"])
 
-    def test_rejects_missing_output_timestamp(self) -> None:
+    def test_automatically_dates_demo_output_without_timestamp_environment(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             config_path = self.config(root, "${EVALGATE_DEMO_TIMESTAMP}/tests")
-            with mock.patch.dict("os.environ", {}, clear=True):
-                with self.assertRaisesRegex(
-                    generate_tests.GenerationError,
-                    r"EVALGATE_DEMO_TIMESTAMP.*config.output_folder.*not set",
-                ):
-                    generate_tests.load_generation_config(config_path)
+            with mock.patch.dict("os.environ", {}, clear=True), \
+                 mock.patch("generate_tests._timestamp", return_value="20261126-150001-123456"):
+                output, _ = generate_tests.generate(config_path, self.success_runner)
+
+            self.assertEqual((root / "20261126-150001-123456" / "tests").resolve(), output)
+
+    def test_custom_outputs_are_unique_and_collision_preserves_previous_run(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            config_path = self.config(root, "custom/tests")
+            with mock.patch("generate_tests._timestamp", side_effect=[
+                "20261126-150001-000001", "20261126-150001-000002",
+                "20261126-150001-000001",
+            ]):
+                first, _ = generate_tests.generate(config_path, self.success_runner)
+                before = (first / "complete.json").read_bytes()
+                second, _ = generate_tests.generate(config_path, self.success_runner)
+                runner = mock.Mock()
+                with self.assertRaisesRegex(generate_tests.GenerationError, "already exists"):
+                    generate_tests.generate(config_path, runner)
+
+            self.assertNotEqual(first, second)
+            self.assertEqual((root / "custom").resolve(), first.parent.parent)
+            self.assertEqual(before, (first / "complete.json").read_bytes())
+            runner.assert_not_called()
 
 
 if __name__ == "__main__":

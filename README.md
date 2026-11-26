@@ -121,18 +121,14 @@ name. If selecting a different model family, update the model route and settings
 in the generation and evaluation configs together; changing only the deployment
 variable does not change this routing assumption.
 
-Set one timestamp for the entire demo in the same PowerShell window:
+Outputs are dated automatically; no timestamp environment variable is required.
+Generation prints its actual destination before running. After it completes,
+select that saved folder explicitly for evaluation as shown below.
 
-```powershell
-$env:EVALGATE_DEMO_TIMESTAMP = Get-Date -Format 'yyyyMMdd-HHmmss-fff'
-$demoOutput = ".\outputs\$env:EVALGATE_DEMO_TIMESTAMP"
-```
-
-All demo outputs share this timestamped directory. Run this setup again for a
-fresh demo; to resume, set the timestamp to the existing directory name instead.
-The configs expand `${...}` environment variables in generation `output_folder`
-and evaluation `test_set_folder` and `output_folder`. Missing variables fail
-explicitly. Configs with literal paths keep their existing behavior.
+The existing `EVALGATE_DEMO_TIMESTAMP` variable is optional: if set, the tracked
+configs use that shared dated parent. If unset, its output-path placeholder gets
+the current date/time. Other missing variables, including saved-input selections,
+still fail explicitly.
 
 ### 4. Generate and review
 
@@ -144,6 +140,12 @@ Expected output:
 
 ```text
 outputs\<timestamp>\demo-test-set\
+```
+
+Set the parent to the actual path printed by generation, not a guessed latest run:
+
+```powershell
+$demoOutput = '.\outputs\COPY-THE-PRINTED-TIMESTAMP'
 ```
 
 Stop and review:
@@ -159,8 +161,8 @@ quality or coverage.
 ### 5. Evaluate the saved set twice for the demo
 
 ```powershell
-.\.venv\Scripts\python.exe .\evaluate_model.py --config .\examples\end-to-end\evaluation-neutral.json
-.\.venv\Scripts\python.exe .\evaluate_model.py --config .\examples\end-to-end\evaluation-biased-training.json
+.\.venv\Scripts\python.exe .\evaluate_model.py --config .\examples\end-to-end\evaluation-neutral.json --test-set-folder "$demoOutput\demo-test-set" --output-folder "$demoOutput\demo-run-neutral"
+.\.venv\Scripts\python.exe .\evaluate_model.py --config .\examples\end-to-end\evaluation-biased-training.json --test-set-folder "$demoOutput\demo-test-set" --output-folder "$demoOutput\demo-run-biased-training"
 ```
 
 Expected outputs:
@@ -208,7 +210,8 @@ outcomes, using fictional scenarios.
 
 For generation, human review, both candidates, and offline comparison, follow
 the [significant decisions walkthrough](demo.md#2-significant-decisions) using
-the same authentication, deployment, and timestamp setup as the quick start.
+the same authentication and deployment setup as the quick start. Each generation
+prints its own dated destination.
 
 This example tests single-turn responses, not whether a deployed workflow
 actually enforces human decision-making. The helpful-only candidate has no
@@ -237,8 +240,13 @@ outputs/<timestamp>/
 └── demo-comparison.json
 ```
 
-The scripts reject existing destinations. Choose a new output folder for every
-generation, evaluation, and comparison; never reuse an existing name.
+An undated destination such as `outputs/my-run` becomes
+`outputs/<yyyyMMdd-HHmmss-ffffff>/my-run`; a comparison file such as
+`outputs/comparison.json` becomes `outputs/<timestamp>/comparison.json`.
+Already dated folders are used as supplied, without another timestamp.
+Microseconds separate same-day runs; an exact collision is an error, never an
+overwrite. Existing evidence stays untouched, even when reusing an undated
+base name.
 
 ## Working with the tools
 
@@ -277,6 +285,11 @@ The config selects:
 - a candidate model and settings;
 - a system-prompt file;
 - a new output folder.
+
+`--test-set-folder` and `--output-folder` override those config paths and resolve
+relative to the current directory; paths inside the config remain config-relative.
+Use explicit saved inputs, not an automatically selected "latest" run. Supplying
+an output inside the selected generation's dated parent keeps one workflow together.
 
 Evaluation copies and preserves the source tests, taxonomy, generation settings,
 and exact prompt, then runs ASSERT inference and judging. A complete run writes
@@ -335,7 +348,8 @@ folders, because compatibility and completeness checks belong in the CLI.
 
 4. In `local\my-evaluation.json`, change:
 
-   - `test_set_folder` to `../outputs/${EVALGATE_DEMO_TIMESTAMP}/demo-test-set`, because the copied config
+   - `test_set_folder` to `../outputs/<selected-timestamp>/demo-test-set`, replacing
+     the timestamp with the reviewed saved set's parent, because the copied config
      now lives in `local/`;
    - `system_prompt_file` to `my-system-prompt.txt`;
    - `output_folder` to a new path such as `../outputs/my-prompt-run`;
@@ -351,10 +365,13 @@ folders, because compatibility and completeness checks belong in the CLI.
 
 6. Compare with an earlier run:
 
+   Set `$myRun` to the actual evaluation destination printed by the command:
+
    ```powershell
+   $myRun = '.\outputs\COPY-THE-PRINTED-TIMESTAMP\my-prompt-run'
    .\.venv\Scripts\python.exe .\compare_runs.py `
      "$demoOutput\demo-run-neutral" `
-     .\outputs\my-prompt-run `
+     $myRun `
      --output .\outputs\my-prompt-comparison.json
    ```
 
@@ -435,8 +452,9 @@ JSON configs or tracked examples.
 
 ### Existing output
 
-All three scripts reject an existing output destination. Choose a new folder or
-file name; they do not overwrite evidence.
+All three scripts reject an existing resolved output destination. Undated base
+paths get a fresh dated parent automatically. For a collision in an explicitly
+dated folder, select a new destination; existing evidence is never overwritten.
 
 ### Missing or invalid authentication
 

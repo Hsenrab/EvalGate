@@ -10,6 +10,7 @@ import sys
 from typing import Any
 
 from evaluate_model import EvaluationError, _validate_metric, _validate_scores
+from generate_tests import _dated_output
 
 
 METRIC_NAMES = (
@@ -24,10 +25,8 @@ class ComparisonError(Exception):
 
 
 def _write_json(path: Path, value: Any) -> None:
-    path.write_text(
-        json.dumps(value, ensure_ascii=False, indent=2) + "\n",
-        encoding="utf-8",
-    )
+    with path.open("x", encoding="utf-8") as stream:
+        stream.write(json.dumps(value, ensure_ascii=False, indent=2) + "\n")
 
 
 def _load_json(path: Path, description: str) -> dict[str, Any]:
@@ -377,7 +376,7 @@ def compare(first_folder: Path, second_folder: Path) -> dict[str, Any]:
 
 
 def run(first_folder: Path, second_folder: Path, output_path: Path) -> dict[str, Any]:
-    output = output_path.resolve()
+    output = _dated_output(output_path.resolve(), is_file=True)
     if output.exists():
         raise ComparisonError(f"Comparison output already exists: {output}")
     comparison = compare(first_folder, second_folder)
@@ -397,8 +396,9 @@ def main() -> int:
         help="New comparison JSON destination (default: comparison.json)",
     )
     args = parser.parse_args()
+    output = _dated_output(args.output.resolve(), is_file=True)
     try:
-        result = run(args.first_run, args.second_run, args.output)
+        result = run(args.first_run, args.second_run, output)
     except (ComparisonError, OSError) as exc:
         print(f"Comparison failed: {exc}", file=sys.stderr)
         return 1
@@ -412,7 +412,7 @@ def main() -> int:
         difference = metric.get("second_minus_first")
         rendered = "unavailable" if difference is None else f"{difference:+.6f}"
         print(f"{metric_name}: {rendered} (second minus first)")
-    print(f"Saved comparison to {args.output.resolve()}")
+    print(f"Saved comparison to {output}")
     return 0
 
 
