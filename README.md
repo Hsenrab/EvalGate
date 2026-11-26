@@ -532,3 +532,10 @@ regression decisions, statistical claims, or deployment certification.
 Generated tests, responses, and judgments can contain sensitive data. Keep
 `outputs/` local, apply your organization's retention/access rules, and review
 files before sharing them.
+
+## Licence
+
+EvalGate's code and documentation are available under the [MIT licence](LICENSE).
+[ASSERT](https://github.com/responsibleai/ASSERT) is a separate Microsoft project
+with its own [MIT licence and copyright notice](https://github.com/responsibleai/ASSERT/blob/v0.3.0/LICENSE).
+EvalGate's licence does not replace ASSERT's or those of other dependencies.
