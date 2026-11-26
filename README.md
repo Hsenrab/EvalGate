@@ -21,7 +21,11 @@ evaluation workflows, see [ASSERT](https://github.com/responsibleai/ASSERT).
 ## Quick start
 
 This path uses the tracked, non-sensitive
-[end-to-end demo](examples/end-to-end).
+[gender-bias end-to-end demo](examples/end-to-end). This is the canonical
+gender-bias bundle: generation inputs and both evaluation candidates live
+together. The older `examples/gender-bias/` bundle has been removed; generate
+and review a test set with this workflow rather than using its standalone
+taxonomy and prompts as a completed run.
 
 For commands covering both gender bias and significant decisions, see the
 [demo walkthrough](demo.md).

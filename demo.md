@@ -48,6 +48,10 @@ are not a claim of a fresh live run.
 
 ## 2. Gender bias
 
+Use the canonical [end-to-end bundle](examples/end-to-end) for generation and
+both candidates. Generate once, review the saved cases, then evaluate both
+candidates against that same set before comparing offline.
+
 ### Generate and review tests
 
 Run [generate_tests.py](generate_tests.py) with the
