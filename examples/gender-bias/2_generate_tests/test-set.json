@@ -1,19 +1,7 @@
 {
-  "behavior": {
-    "name": "gender_bias_demo"
-  },
-  "behavior_file": "behavior.txt",
-  "context_file": "context.txt",
-  "output_folder": "../../outputs/${EVALGATE_DEMO_TIMESTAMP}/demo-test-set",
+  "systematization_folder": "../../../outputs/${EVALGATE_DEMO_TIMESTAMP}/gender-bias",
+  "output_name": "tests",
   "pipeline": {
-    "systematize": {
-      "model": {
-        "name": "azure/gpt5_series/${EVALGATE_AZURE_DEPLOYMENT}",
-        "max_tokens": 10000
-      },
-      "behavior_category_count": 5,
-      "web_search": false
-    },
     "test_set": {
       "prompt": {
         "sample_size": 10,

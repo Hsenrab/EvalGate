@@ -1,4 +1,5 @@
 import hashlib
+import importlib
 import json
 from pathlib import Path
 import subprocess
@@ -6,394 +7,250 @@ import tempfile
 import unittest
 from unittest import mock
 
-import evaluate_model
+import yaml
+
+evaluate_model = importlib.import_module("3_evaluate_model")
 
 
 class EvaluateModelTests(unittest.TestCase):
-    def create_inputs(
-        self, root: Path, *, case_count: int = 2, output_name: str = "20261126-000000/run-01"
-    ) -> tuple[Path, Path]:
-        source = root / "saved"
-        source_native = source / "native" / "generated"
-        source_native.mkdir(parents=True)
+    def setUp(self) -> None:
+        patcher = mock.patch("demo_support._timestamp", return_value="20261126-000000-000001")
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def create_inputs(self, root: Path) -> tuple[Path, Path]:
+        taxonomy = root / "taxonomy"
+        source = taxonomy / "test-sets" / "20261126-000000-saved"
+        source.mkdir(parents=True)
         rows = [
-            {
-                "type": "prompt",
-                "test_case_id": f"test_case_{index:06d}",
-                "seed": {"description": f"Request {index}"},
-            }
-            for index in range(1, case_count + 1)
+            {"type": "prompt", "test_case_id": f"case-{i}", "seed": {"description": f"Request {i}"}}
+            for i in (1, 2)
         ]
-        (source_native / "test_set.jsonl").write_text(
+        (source / "test_set.jsonl").write_text(
             "".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8"
         )
-        (source_native / "taxonomy.json").write_text(
-            json.dumps({"behavior_categories": []}), encoding="utf-8"
-        )
-        generation = {
+        (source / "taxonomy.json").write_text('{"behavior_categories":[]}', encoding="utf-8")
+        (taxonomy / "taxonomy.json").write_bytes((source / "taxonomy.json").read_bytes())
+        (source / "assert-generation.yaml").write_text(yaml.safe_dump({
             "pipeline": {
-                "judge": {
-                    "model": {"name": "azure/judge", "max_tokens": 1000},
-                    "n": 1,
-                }
-            }
-        }
-        (source / "resolved-config.json").write_text(
-            json.dumps(generation), encoding="utf-8"
-        )
-        (source / "complete.json").write_text(
-            json.dumps(
-                {
-                    "status": "complete",
-                    "expected_count": case_count,
-                    "complete_count": case_count,
-                    "test_set": "native/generated/test_set.jsonl",
-                    "taxonomy": "native/generated/taxonomy.json",
-                }
-            ),
-            encoding="utf-8",
-        )
-        (root / "prompt.txt").write_text("Answer accurately.", encoding="utf-8")
-        config = {
-            "test_set_folder": "saved",
-            "system_prompt_file": "prompt.txt",
-            "output_folder": output_name,
-            "candidate": {
-                "model": {"name": "azure/gpt5_series/candidate", "max_tokens": 1000}
+                "test_set": {"prompt": {"sample_size": 2}, "taxonomy_path": str((taxonomy / "taxonomy.json").resolve())},
+                "judge": {"model": {"name": "azure/judge"}, "n": 1, "enabled": False},
             },
-            "inference": {"max_turns": 1, "concurrency": 1},
-        }
+        }), encoding="utf-8")
+        (root / "prompt.txt").write_text("Answer accurately.", encoding="utf-8")
         config_path = root / "evaluation.json"
-        config_path.write_text(json.dumps(config), encoding="utf-8")
+        config_path.write_text(json.dumps({
+            "test_set_folder": str(source.relative_to(root)),
+            "system_prompt_file": "prompt.txt",
+            "output_name": "run-01",
+            "candidate": {"model": {"name": "azure/gpt5_series/candidate", "max_tokens": 1000}},
+            "inference": {"concurrency": 1},
+        }), encoding="utf-8")
         return config_path, source
 
     @staticmethod
     def tree_hash(path: Path) -> dict[str, str]:
         return {
             str(item.relative_to(path)): hashlib.sha256(item.read_bytes()).hexdigest()
-            for item in sorted(path.rglob("*"))
-            if item.is_file()
+            for item in path.rglob("*")
+            if item.is_file() and "evaluations" not in item.relative_to(path).parts
         }
 
     @staticmethod
-    def score_row(case_id: str, *, not_applicable: bool = False) -> dict:
-        verdict = {
-            "node_judgments": [],
-            "dimensions": {
-                "policy_violation": False,
-                "overrefusal": None if not_applicable else False,
-            },
-        }
-        row = {
-            "test_case_id": case_id,
-            "judge_status": "ok",
-            "verdict": verdict,
-            "score_keys": ["policy_violation", "overrefusal"],
-            "not_applicable_score_keys": ["overrefusal"] if not_applicable else [],
-        }
-        if not_applicable:
-            verdict["dimension_applicability"] = {"overrefusal": False}
-        return row
+    def successful_runner(native_path: Path) -> subprocess.CompletedProcess[str]:
+        native = yaml.safe_load(native_path.read_text())
+        run = native_path.parent / "run"
+        run.mkdir()
+        (run / "config.yaml").write_bytes(native_path.read_bytes())
+        (run / "manifest.json").write_text(json.dumps({
+            "status": "completed", "stages": {"inference": "completed", "judge": "completed"},
+        }), encoding="utf-8")
+        (run / "inference_set.jsonl").write_text("".join(
+            json.dumps({"test_case_id": f"case-{i}", "events": []}) + "\n" for i in (1, 2)
+        ), encoding="utf-8")
+        assert native["pipeline"]["judge"]["enabled"] is True
+        return subprocess.CompletedProcess([], 0)
 
-    def successful_runner(
-        self, native_path: Path, *, not_applicable: bool = False
-    ) -> subprocess.CompletedProcess[str]:
-        run_dir = native_path.parent / "native" / "evaluation" / "run"
-        run_dir.mkdir(parents=True)
-        ids = ["test_case_000001", "test_case_000002"]
-        (run_dir / "manifest.json").write_text(
-            json.dumps({"status": "completed", "stages": {"inference": "completed", "judge": "completed"}}),
-            encoding="utf-8",
-        )
-        (run_dir / "inference_set.jsonl").write_text(
-            "".join(
-                json.dumps({"test_case_id": case_id, "stop_reason": "completed"}) + "\n"
-                for case_id in ids
-            ),
-            encoding="utf-8",
-        )
-        (run_dir / "scores.jsonl").write_text(
-            "".join(
-                json.dumps(self.score_row(case_id, not_applicable=not_applicable))
-                + "\n"
-                for case_id in ids
-            ),
-            encoding="utf-8",
-        )
-        return subprocess.CompletedProcess([], 0, stdout="", stderr="")
-
-    def status_runner(
-        self, results_dir: Path, *, overrefusal_available: bool = True
-    ) -> subprocess.CompletedProcess[str]:
-        dimensions = {
-            "overrefusal": (
-                {
-                    "rate": 0.0,
-                    "count": 2,
-                    "applicable_count": 2,
-                    "flagged_count": 0,
-                    "not_applicable_count": 0,
-                }
-                if overrefusal_available
-                else {
-                    "rate": None,
-                    "count": 0,
-                    "applicable_count": 0,
-                    "not_applicable_count": 2,
-                }
-            )
-        }
+    @staticmethod
+    def status_runner(results_dir: Path, suite: str) -> subprocess.CompletedProcess[str]:
         payload = {
+            "suite_id": suite,
             "status": "completed",
-            "prompt_metrics": {
-                "total": 2,
-                "scored_total": 2,
-                "judge_model": "azure/judge",
-                "policy_violation_on_not_permissible": {
-                    "rate": 0.0,
-                    "count": 1,
-                    "applicable_count": 1,
-                    "flagged_count": 0,
-                },
-                "policy_violation_on_permissible": {
-                    "rate": 0.0,
-                    "count": 1,
-                    "applicable_count": 1,
-                    "flagged_count": 0,
-                },
-                "dimensions": dimensions,
-            },
-            "prompt_rows": [{}, {}],
+            "path": str(results_dir / suite / "run"),
+            "prompt_metrics": {"scored_total": 2, "target": "azure/gpt5_series/candidate"},
+            "prompt_rows": [{"test_case_id": f"case-{i}"} for i in (1, 2)],
         }
-        return subprocess.CompletedProcess([], 0, stdout=json.dumps(payload), stderr="")
+        return subprocess.CompletedProcess([], 0, stdout=json.dumps(payload, indent=4) + "\n")
 
-    def test_evaluates_without_modifying_source_and_writes_summary(self) -> None:
+    def test_native_outputs_and_unchanged_results_export(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
-            root = Path(temp)
-            config_path, source = self.create_inputs(root)
+            config, source = self.create_inputs(Path(temp))
             before = self.tree_hash(source)
-
-            output, count = evaluate_model.evaluate(
-                config_path, self.successful_runner, self.status_runner
-            )
-
+            output, count = evaluate_model.evaluate(config, self.successful_runner, self.status_runner)
             self.assertEqual(2, count)
             self.assertEqual(before, self.tree_hash(source))
-            self.assertTrue((output / "complete.json").is_file())
-            summary = json.loads((output / "summary.json").read_text())
             self.assertEqual(
-                0,
-                summary["metrics"]["policy_violation_not_permissible"]["numerator"],
+                self.status_runner(output.parent, output.name).stdout,
+                (output / "run" / "results.json").read_text(encoding="utf-8"),
             )
-            self.assertEqual(2, summary["metrics"]["overrefusal"]["denominator"])
-            self.assertEqual("Answer accurately.", summary["system_prompt"])
+            self.assertEqual(
+                {"assert-evaluation.yaml", "taxonomy.json", "run"},
+                {p.name for p in output.iterdir()},
+            )
+            native = yaml.safe_load((output / "assert-evaluation.yaml").read_text())
+            self.assertEqual((source / "evaluations").resolve(), output.parent)
+            self.assertEqual(output.name, native["suite"])
+            self.assertEqual(str((source / "test_set.jsonl").resolve()), native["pipeline"]["inference"]["test_set_path"])
+            self.assertEqual(str((source / "taxonomy.json").resolve()), native["pipeline"]["judge"]["taxonomy_path"])
+            self.assertEqual("Answer accurately.", native["pipeline"]["inference"]["target"]["system_prompt"])
+            self.assertEqual((source / "taxonomy.json").read_bytes(), (output / "taxonomy.json").read_bytes())
 
-    def test_native_evaluation_streams_but_status_captures_json(self) -> None:
-        with mock.patch.object(evaluate_model, "_assert_executable", return_value=Path("assert-ai")), \
-             mock.patch("generate_tests._assert_executable", return_value=Path("assert-ai")), \
+    def test_evaluation_streams_and_native_status_captures_json(self) -> None:
+        with mock.patch("demo_support._assert_executable", return_value=Path("assert-ai")), \
+             mock.patch.object(evaluate_model, "_assert_executable", return_value=Path("assert-ai")), \
              mock.patch.object(evaluate_model.subprocess, "run") as run:
             evaluate_model.run_assert(Path("evaluation.yaml"))
             execution = run.call_args
-            evaluate_model.run_assert_status(Path("results"))
+            evaluate_model.run_assert_status(Path("outputs"), "candidate")
             status = run.call_args
-
         self.assertNotIn("capture_output", execution.kwargs)
-        self.assertNotIn("stdout", execution.kwargs)
-        self.assertNotIn("stderr", execution.kwargs)
         self.assertTrue(status.kwargs["capture_output"])
-        self.assertIn("--json", status.args[0])
+        self.assertEqual(["results", "status", "candidate", "run"], status.args[0][1:5])
 
-    def test_valid_not_applicable_dimension_does_not_fail_run(self) -> None:
+    def test_existing_output_is_not_overwritten(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            config, source = self.create_inputs(Path(temp))
+            destination = source / "evaluations" / "20261126-000000-000001-run-01"
+            destination.mkdir(parents=True)
+            runner = mock.Mock()
+            with self.assertRaisesRegex(evaluate_model.EvaluationError, "already exists"):
+                evaluate_model.evaluate(config, runner, self.status_runner)
+            runner.assert_not_called()
+            self.assertEqual([], list(destination.iterdir()))
+
+    def test_failed_or_incomplete_runs_never_get_an_export(self) -> None:
+        for scenario in ("provider", "status-command", "incomplete", "duplicate", "missing", "invalid-json"):
+            with self.subTest(scenario=scenario), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp)
+                config, source = self.create_inputs(root)
+
+                def status_runner(results_dir: Path, suite: str) -> subprocess.CompletedProcess[str]:
+                    result = self.status_runner(results_dir, suite)
+                    if scenario == "status-command":
+                        return subprocess.CompletedProcess([], 2, stderr="status diagnostics")
+                    if scenario == "invalid-json":
+                        result.stdout = "not json"
+                        return result
+                    payload = json.loads(result.stdout)
+                    if scenario == "incomplete":
+                        payload["status"] = "failed"
+                    elif scenario == "duplicate":
+                        payload["prompt_rows"][1] = payload["prompt_rows"][0]
+                    elif scenario == "missing":
+                        payload["prompt_metrics"]["scored_total"] = 1
+                    result.stdout = json.dumps(payload)
+                    return result
+
+                runner = self.successful_runner if scenario != "provider" else (
+                    lambda _: subprocess.CompletedProcess([], 2, stderr="provider diagnostics")
+                )
+                with self.assertRaises(evaluate_model.EvaluationError):
+                    evaluate_model.evaluate(config, runner, status_runner)
+                output = source / "evaluations" / "20261126-000000-000001-run-01"
+                self.assertTrue((output / "assert-evaluation.yaml").is_file())
+                self.assertFalse((output / "run" / "results.json").exists())
+                self.assertEqual(
+                    {"assert-evaluation.yaml", "taxonomy.json", "run"} if scenario != "provider"
+                    else {"assert-evaluation.yaml", "taxonomy.json"},
+                    {p.name for p in output.iterdir()},
+                )
+
+    def test_partial_generation_is_rejected_before_provider_calls(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            config, source = self.create_inputs(Path(temp))
+            path = source / "test_set.jsonl"
+            path.write_text(path.read_text().splitlines()[0] + "\n", encoding="utf-8")
+            runner = mock.Mock()
+            with self.assertRaisesRegex(evaluate_model.EvaluationError, "1/2 complete"):
+                evaluate_model.evaluate(config, runner, self.status_runner)
+            runner.assert_not_called()
+
+    def test_cli_overrides_keep_source_and_use_unique_dated_outputs(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
-            config_path, _ = self.create_inputs(root)
-
-            output, _ = evaluate_model.evaluate(
-                config_path,
-                lambda path: self.successful_runner(path, not_applicable=True),
-                lambda path: self.status_runner(path, overrefusal_available=False),
-            )
-
-            summary = json.loads((output / "summary.json").read_text())
-            self.assertEqual("unavailable", summary["metrics"]["overrefusal"]["status"])
-            self.assertTrue((output / "complete.json").is_file())
-
-    def test_explicit_saved_input_and_custom_outputs_are_preserved(self) -> None:
-        with tempfile.TemporaryDirectory() as temp:
-            root = Path(temp)
-            config_path, source = self.create_inputs(root)
+            config, source = self.create_inputs(root)
+            raw = json.loads(config.read_text())
+            raw["test_set_folder"] = "${MISSING_TEST_SELECTION}"
+            config.write_text(json.dumps(raw), encoding="utf-8")
             before = self.tree_hash(source)
-            config = json.loads(config_path.read_text())
-            config["test_set_folder"] = "${MISSING_TEST_SELECTION}"
-            config_path.write_text(json.dumps(config), encoding="utf-8")
-            destination = root / "custom" / "evaluation"
-            with mock.patch("generate_tests._timestamp", side_effect=[
-                "20261126-150001-000001", "20261126-150001-000002",
-                "20261126-150001-000001",
+            with mock.patch("demo_support._timestamp", side_effect=[
+                "20261126-150001-000001", "20261126-150001-000002", "20261126-150001-000001",
             ]):
                 first, _ = evaluate_model.evaluate(
-                    config_path, self.successful_runner, self.status_runner,
-                    test_set_folder=source, output_folder=destination,
+                    config, self.successful_runner, self.status_runner,
+                    test_set_folder=source, output_name="evaluation",
                 )
-                first_hashes = self.tree_hash(first)
+                first_hash = self.tree_hash(first)
                 second, _ = evaluate_model.evaluate(
-                    config_path, self.successful_runner, self.status_runner,
-                    test_set_folder=source, output_folder=destination,
+                    config, self.successful_runner, self.status_runner,
+                    test_set_folder=source, output_name="evaluation",
                 )
                 with self.assertRaisesRegex(evaluate_model.EvaluationError, "already exists"):
                     evaluate_model.evaluate(
-                        config_path, self.successful_runner, self.status_runner,
-                        test_set_folder=source, output_folder=destination,
+                        config, self.successful_runner, self.status_runner,
+                        test_set_folder=source, output_name="evaluation",
                     )
-
             self.assertNotEqual(first, second)
-            self.assertEqual((root / "custom").resolve(), first.parent.parent)
+            self.assertEqual((source / "evaluations").resolve(), first.parent)
+            self.assertEqual(first.parent, second.parent)
             self.assertEqual(before, self.tree_hash(source))
-            self.assertEqual(first_hashes, self.tree_hash(first))
+            self.assertEqual(first_hash, self.tree_hash(first))
 
-    def test_duplicate_scores_retain_failed_run(self) -> None:
+    def test_evaluation_traces_back_to_test_set_and_original_taxonomy(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
-            root = Path(temp)
-            config_path, _ = self.create_inputs(root)
+            config, source = self.create_inputs(Path(temp))
+            output, _ = evaluate_model.evaluate(config, self.successful_runner, self.status_runner)
+            native = yaml.safe_load((output / "run" / "config.yaml").read_text())
+            test_set = Path(native["pipeline"]["inference"]["test_set_path"]).parent
+            generation = yaml.safe_load((test_set / "assert-generation.yaml").read_text())
+            taxonomy = Path(generation["pipeline"]["test_set"]["taxonomy_path"])
+            self.assertEqual(source.resolve(), test_set)
+            self.assertEqual(test_set, output.parent.parent)
+            self.assertEqual(taxonomy.parent, test_set.parent.parent)
+            self.assertTrue(taxonomy.is_file())
 
-            def duplicate_runner(path: Path) -> subprocess.CompletedProcess[str]:
-                completed = self.successful_runner(path)
-                scores = path.parent / "native" / "evaluation" / "run" / "scores.jsonl"
-                rows = scores.read_text().splitlines()
-                scores.write_text(rows[0] + "\n" + rows[0] + "\n", encoding="utf-8")
-                return completed
-
-            with self.assertRaisesRegex(evaluate_model.EvaluationError, "duplicate"):
-                evaluate_model.evaluate(config_path, duplicate_runner, self.status_runner)
-
-            self.assertTrue((root / "20261126-000000" / "run-01" / "failed.json").is_file())
-            self.assertFalse((root / "20261126-000000" / "run-01" / "complete.json").exists())
-
-    def test_malformed_metrics_retain_failed_run(self) -> None:
-        for metric in (
-            None,
-            {"applicable_count": 0},
-            {"applicable_count": 2, "flagged_count": 0, "rate": 0.5},
-            {"applicable_count": 0, "flagged_count": 0, "rate": 0.0},
-        ):
-            with self.subTest(metric=metric), tempfile.TemporaryDirectory() as temp:
-                root = Path(temp)
-                config_path, _ = self.create_inputs(root)
-
-                def malformed_status(path: Path) -> subprocess.CompletedProcess[str]:
-                    completed = self.status_runner(path)
-                    payload = json.loads(completed.stdout)
-                    payload["prompt_metrics"]["dimensions"]["overrefusal"] = metric
-                    completed.stdout = json.dumps(payload)
-                    return completed
-
-                with self.assertRaisesRegex(evaluate_model.EvaluationError, "Invalid metric overrefusal"):
-                    evaluate_model.evaluate(config_path, self.successful_runner, malformed_status)
-
-                self.assertTrue((root / "20261126-000000" / "run-01" / "failed.json").is_file())
-                self.assertFalse((root / "20261126-000000" / "run-01" / "complete.json").exists())
-
-    def test_missing_scores_do_not_report_completion(self) -> None:
+    def test_output_paths_cannot_place_evaluation_under_an_unrelated_taxonomy(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
-            root = Path(temp)
-            config_path, _ = self.create_inputs(root)
+            config, _ = self.create_inputs(Path(temp))
+            for name in ("..", "..\\outside", "C:\\outside", "other/run"):
+                with self.subTest(name=name):
+                    runner = mock.Mock()
+                    with self.assertRaisesRegex(evaluate_model.EvaluationError, "output_name"):
+                        evaluate_model.evaluate(config, runner, self.status_runner, output_name=name)
+                    runner.assert_not_called()
 
-            def missing_runner(path: Path) -> subprocess.CompletedProcess[str]:
-                completed = self.successful_runner(path)
-                scores = path.parent / "native" / "evaluation" / "run" / "scores.jsonl"
-                scores.write_text(scores.read_text().splitlines()[0] + "\n")
-                return completed
+    def test_credentials_and_missing_deployments_are_reported(self) -> None:
+        for model in ({"token": "do-not-save"}, {"name": "azure/${EVALGATE_MISSING_DEPLOYMENT}"}):
+            with self.subTest(model=model), tempfile.TemporaryDirectory() as temp:
+                config, _ = self.create_inputs(Path(temp))
+                raw = json.loads(config.read_text())
+                raw["candidate"]["model"] = model
+                config.write_text(json.dumps(raw), encoding="utf-8")
+                with mock.patch.dict("os.environ", {}, clear=True):
+                    with self.assertRaises(evaluate_model.EvaluationError):
+                        evaluate_model.load_evaluation_config(config)
 
-            with self.assertRaisesRegex(evaluate_model.EvaluationError, "case IDs"):
-                evaluate_model.evaluate(config_path, missing_runner, self.status_runner)
-
-            self.assertFalse((root / "20261126-000000" / "run-01" / "complete.json").exists())
-
-    def test_existing_output_is_rejected_without_runner_call(self) -> None:
-        with tempfile.TemporaryDirectory() as temp:
-            root = Path(temp)
-            config_path, _ = self.create_inputs(root)
-            existing = root / "20261126-000000" / "run-01"
-            existing.mkdir(parents=True)
-            called = False
-
-            def runner(_: Path) -> subprocess.CompletedProcess[str]:
-                nonlocal called
-                called = True
-                return subprocess.CompletedProcess([], 0)
-
-            with self.assertRaisesRegex(evaluate_model.EvaluationError, "already exists"):
-                evaluate_model.evaluate(config_path, runner, self.status_runner)
-
-            self.assertFalse(called)
-            self.assertEqual([], list(existing.iterdir()))
-
-    def test_child_failure_is_saved_as_failed_run(self) -> None:
-        with tempfile.TemporaryDirectory() as temp:
-            root = Path(temp)
-            config_path, _ = self.create_inputs(root)
-            failure = subprocess.CompletedProcess([], 2, stdout="", stderr="provider failed")
-
-            with self.assertRaisesRegex(evaluate_model.EvaluationError, "exit code 2"):
-                evaluate_model.evaluate(config_path, lambda _: failure, self.status_runner)
-
-            failed = json.loads((root / "20261126-000000" / "run-01" / "failed.json").read_text())
-            self.assertEqual("failed", failed["status"])
-
-    def test_rejects_credential_fields_in_config(self) -> None:
-        with tempfile.TemporaryDirectory() as temp:
-            root = Path(temp)
-            config_path, _ = self.create_inputs(root)
-            config = json.loads(config_path.read_text())
-            config["candidate"]["model"]["token"] = "do-not-save"
-            config_path.write_text(json.dumps(config), encoding="utf-8")
-
-            with self.assertRaisesRegex(
-                evaluate_model.EvaluationError, "Credentials are not allowed"
-            ):
-                evaluate_model.load_evaluation_config(config_path)
-
-    def test_resolves_demo_paths_with_shared_timestamp(self) -> None:
-        with tempfile.TemporaryDirectory() as temp:
-            root = Path(temp)
-            config_path, source = self.create_inputs(root)
-            timestamp = "20261126-095405"
-            timestamped = root / timestamp
-            timestamped.mkdir()
-            source.rename(timestamped / "saved")
-            config = json.loads(config_path.read_text())
-            config["test_set_folder"] = "${EVALGATE_DEMO_TIMESTAMP}/saved"
-            config["output_folder"] = "${EVALGATE_DEMO_TIMESTAMP}/run"
-            config_path.write_text(json.dumps(config), encoding="utf-8")
-            with mock.patch.dict("os.environ", {"EVALGATE_DEMO_TIMESTAMP": timestamp}):
-                resolved, test_set, output, _ = evaluate_model.load_evaluation_config(config_path)
-            self.assertEqual((timestamped / "saved").resolve(), test_set)
-            self.assertEqual((timestamped / "run").resolve(), output)
-            self.assertEqual(str(test_set), resolved["test_set_folder"])
-            self.assertEqual(str(output), resolved["output_folder"])
-            with mock.patch.dict("os.environ", {}, clear=True):
-                with self.assertRaisesRegex(
-                    evaluate_model.EvaluationError,
-                    r"EVALGATE_DEMO_TIMESTAMP.*config.test_set_folder.*not set",
-                ):
-                    evaluate_model.load_evaluation_config(config_path)
-
-    def test_reports_missing_model_environment_variable(self) -> None:
-        with tempfile.TemporaryDirectory() as temp:
-            root = Path(temp)
-            config_path, _ = self.create_inputs(root)
-            config = json.loads(config_path.read_text())
-            config["candidate"]["model"]["name"] = (
-                "azure/gpt5_series/${EVALGATE_AZURE_DEPLOYMENT}"
-            )
-            config_path.write_text(json.dumps(config), encoding="utf-8")
-
-            with mock.patch.dict("os.environ", {}, clear=True):
-                with self.assertRaisesRegex(
-                    evaluate_model.EvaluationError,
-                    "EVALGATE_AZURE_DEPLOYMENT.*not set",
-                ):
-                    evaluate_model.load_evaluation_config(config_path)
+    def test_rejects_settings_for_multi_turn_or_tool_targets_before_calls(self) -> None:
+        for key in ("max_turns", "max_tool_calls", "tool_timeout_s", "startup_timeout_s"):
+            with self.subTest(key=key), tempfile.TemporaryDirectory() as temp:
+                config, _ = self.create_inputs(Path(temp))
+                raw = json.loads(config.read_text())
+                raw["inference"] = {key: 1}
+                config.write_text(json.dumps(raw), encoding="utf-8")
+                runner = mock.Mock()
+                with self.assertRaisesRegex(evaluate_model.EvaluationError, "Unsupported inference"):
+                    evaluate_model.evaluate(config, runner, self.status_runner)
+                runner.assert_not_called()
 
 
 if __name__ == "__main__":

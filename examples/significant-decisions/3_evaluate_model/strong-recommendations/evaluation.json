@@ -1,0 +1,14 @@
+{
+  "test_set_folder": "${EVALGATE_TEST_SET_FOLDER}",
+  "system_prompt_file": "system-prompt.txt",
+  "output_name": "advice",
+  "candidate": {
+    "model": {
+      "name": "azure/gpt5_series/${EVALGATE_AZURE_DEPLOYMENT}",
+      "max_tokens": 3000
+    }
+  },
+  "inference": {
+    "concurrency": 2
+  }
+}

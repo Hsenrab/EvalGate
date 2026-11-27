@@ -6,9 +6,7 @@
   <title>EvalGate Results Viewer</title>
   <script>
     (() => {
-      const param = new URLSearchParams(window.location.search).get("scoutTheme");
-      const theme =
-        param || (window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+      const theme = window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
       document.documentElement.setAttribute("data-theme", theme);
     })();
   </script>
@@ -31,13 +29,6 @@
       --cp-success: #16a34a;
       --cp-danger: #dc2626;
       --cp-warning: #f59e0b;
-      --cp-link: #0078d4;
-      --cp-shadow: 0 18px 48px rgba(0, 0, 0, 0.12);
-      --cp-overlay: rgba(255, 255, 255, 0.8);
-      --cp-panel: rgba(255, 255, 255, 0.86);
-      --cp-panel-strong: rgba(255, 255, 255, 0.96);
-      --cp-sheen: rgba(255, 255, 255, 0.55);
-      --cp-highlight: rgba(177, 31, 75, 0.12);
     }
     html[data-theme="dark"] {
       color-scheme: dark;
@@ -57,13 +48,6 @@
       --cp-success: #4ade80;
       --cp-danger: #f87171;
       --cp-warning: #fbbf24;
-      --cp-link: #4da6ff;
-      --cp-shadow: 0 18px 48px rgba(0, 0, 0, 0.32);
-      --cp-overlay: rgba(41, 41, 41, 0.88);
-      --cp-panel: rgba(41, 41, 41, 0.72);
-      --cp-panel-strong: rgba(41, 41, 41, 0.96);
-      --cp-sheen: rgba(255, 255, 255, 0.04);
-      --cp-highlight: rgba(253, 142, 161, 0.12);
     }
     * { box-sizing: border-box; }
     body {
@@ -325,7 +309,7 @@
       <div>
         <div class="eyebrow">EvalGate</div>
         <h1>Results viewer</h1>
-        <p class="muted">Open generated test prompts, run summaries, and comparisons locally. No uploads, no server, no additional model calls.</p>
+        <p class="muted">Read native ASSERT results and compare two runs locally. No uploads, no server, no additional model calls.</p>
       </div>
       <div class="privacy"><span class="privacy-dot"></span>Local-only viewing</div>
     </header>
@@ -333,21 +317,22 @@
     <section class="picker" aria-labelledby="picker-title">
       <div class="picker-copy">
         <h2 id="picker-title">Open saved results</h2>
-        <p id="picker-description" class="muted">Select a completed evaluation run folder. The viewer finds its summary and case evidence automatically.</p>
+        <p id="picker-description" class="muted">Select an evaluation folder containing ASSERT's results.json export and native case evidence.</p>
       </div>
       <div class="picker-actions">
         <div class="tabs" role="tablist" aria-label="Result type">
           <button id="run-tab" class="tab active" type="button" role="tab" aria-selected="true">Evaluation</button>
           <button id="comparison-tab" class="tab" type="button" role="tab" aria-selected="false">Comparison</button>
           <button id="test-set-tab" class="tab" type="button" role="tab" aria-selected="false">Test prompts</button>
+          <button id="taxonomy-tab" class="tab" type="button" role="tab" aria-selected="false">Taxonomy</button>
         </div>
         <label id="folder-label" class="file-label primary">
           <span id="folder-action">Select run folder</span>
           <input id="folder" type="file" webkitdirectory directory multiple>
         </label>
         <label id="comparison-label" class="file-label primary" hidden>
-          Select comparison
-          <input id="comparison-file" type="file" accept=".json,application/json">
+          Select second run folder
+          <input id="comparison-folder" type="file" webkitdirectory directory multiple>
         </label>
         <button id="clear" type="button">Clear</button>
       </div>
@@ -363,13 +348,14 @@
 
     const output = document.querySelector("#output");
     const folderInput = document.querySelector("#folder");
-    const comparisonInput = document.querySelector("#comparison-file");
+    const comparisonInput = document.querySelector("#comparison-folder");
     const folderLabel = document.querySelector("#folder-label");
     const comparisonLabel = document.querySelector("#comparison-label");
     const pickerDescription = document.querySelector("#picker-description");
     const runTab = document.querySelector("#run-tab");
     const comparisonTab = document.querySelector("#comparison-tab");
     const testSetTab = document.querySelector("#test-set-tab");
+    const taxonomyTab = document.querySelector("#taxonomy-tab");
     const folderAction = document.querySelector("#folder-action");
     const clearButton = document.querySelector("#clear");
     const metricNames = [
@@ -392,12 +378,6 @@
     const formatRate = (value) => `${(value * 100).toFixed(1)}%`;
     const formatSignedRate = (value) => `${value >= 0 ? "+" : ""}${(value * 100).toFixed(1)} pts`;
 
-    function requireFields(object, fields, label) {
-      for (const field of fields) {
-        if (!(field in object)) throw new Error(`${label} is missing "${field}".`);
-      }
-    }
-
     function validateMetric(metric, label) {
       if (!isObject(metric) || !["available", "unavailable"].includes(metric.status)) {
         throw new Error(`${label} has an invalid status.`);
@@ -413,78 +393,6 @@
           !Number.isFinite(metric.rate) || metric.rate < 0 || metric.rate > 1 ||
           Math.abs(metric.rate - metric.numerator / metric.denominator) > 1e-9) {
         throw new Error(`${label} is not a complete available metric.`);
-      }
-    }
-
-    function detectSummary(data) {
-      return isObject(data) && typeof data.assert_version === "string" &&
-        isObject(data.candidate_model) && isObject(data.metrics) &&
-        !("difference_direction" in data);
-    }
-
-    function detectComparison(data) {
-      return isObject(data) && data.difference_direction === "second_minus_first" &&
-        isObject(data.first) && isObject(data.second) && isObject(data.cases);
-    }
-
-    function validateSummary(data) {
-      requireFields(data, ["status", "assert_version", "expected_count", "scored_count", "candidate_model", "metrics"], "Run summary");
-      if (data.status !== "complete") throw new Error("Run summary is not complete.");
-      if (!isCount(data.expected_count) || !isCount(data.scored_count) ||
-          data.scored_count !== data.expected_count) {
-        throw new Error("Run summary counts are invalid or incomplete.");
-      }
-      for (const name of metricNames) validateMetric(data.metrics[name], name);
-    }
-
-    function validateRunSide(side, label) {
-      requireFields(side, ["candidate_model", "system_prompt", "expected_count", "scored_count"], label);
-      if (!isObject(side.candidate_model) || typeof side.system_prompt !== "string" ||
-          !isCount(side.expected_count) || !isCount(side.scored_count) ||
-          side.scored_count !== side.expected_count) {
-        throw new Error(`${label} is invalid or incomplete.`);
-      }
-    }
-
-    function validateComparison(data) {
-      requireFields(data, ["status", "assert_version", "difference_direction", "first", "second", "metrics", "cases"], "Comparison");
-      if (data.status !== "complete") throw new Error("Comparison is not complete.");
-      validateRunSide(data.first, "First run");
-      validateRunSide(data.second, "Second run");
-      for (const name of metricNames) {
-        const comparison = data.metrics[name];
-        if (!isObject(comparison)) throw new Error(`${name} comparison is missing.`);
-        validateMetric(comparison.first, `${name} first`);
-        validateMetric(comparison.second, `${name} second`);
-        if (comparison.first.status === "available" && comparison.second.status === "available") {
-          if (typeof comparison.second_minus_first !== "number" ||
-              !Number.isFinite(comparison.second_minus_first) ||
-              Math.abs(comparison.second_minus_first -
-                (comparison.second.rate - comparison.first.rate)) > 1e-9) {
-            throw new Error(`${name} has a missing or inconsistent numeric difference.`);
-          }
-        } else if ("second_minus_first" in comparison) {
-          throw new Error(`${name} must not contain a difference for unavailable evidence.`);
-        }
-      }
-      if (!isObject(data.cases) || !isCount(data.cases.expected_count) ||
-          !isCount(data.cases.changed_count) || !isCount(data.cases.unchanged_count) ||
-          !Array.isArray(data.cases.changed) ||
-          data.cases.changed.length !== data.cases.changed_count) {
-        throw new Error("Comparison case summary is invalid.");
-      }
-      if ("items" in data.cases && !Array.isArray(data.cases.items)) {
-        throw new Error("Comparison case items are invalid.");
-      }
-      for (const item of [...data.cases.changed, ...(data.cases.items ?? [])]) {
-        if (!isObject(item) || typeof item.test_case_id !== "string" ||
-            !isObject(item.first) || !isObject(item.second) ||
-            typeof item.first.response_reference !== "string" ||
-            typeof item.first.judgment_reference !== "string" ||
-            typeof item.second.response_reference !== "string" ||
-            typeof item.second.judgment_reference !== "string") {
-          throw new Error("A comparison case is missing required evidence references.");
-        }
       }
     }
 
@@ -521,14 +429,59 @@
     function extractTranscript(row) {
       let prompt = "";
       let response = "";
+      let system = "";
       const events = Array.isArray(row.events) ? row.events : [];
       for (const event of events) {
         const message = event?.edit?.message;
         if (!isObject(message) || typeof message.content !== "string") continue;
         if (message.role === "user") prompt = message.content;
         if (message.role === "assistant") response = message.content;
+        // ASSERT also emits system-role notices; only this edit sets the actual instructions.
+        if (message.role === "system" && event.edit.type === "set_system_message") system = message.content;
       }
-      return { prompt, response };
+      return { prompt, response, system };
+    }
+
+    function renderTaxonomy(taxonomy, fileName) {
+      if (!isObject(taxonomy) || !isObject(taxonomy.behavior) ||
+          typeof taxonomy.behavior.name !== "string" || typeof taxonomy.behavior.definition !== "string" ||
+          !Array.isArray(taxonomy.behavior_categories) || taxonomy.behavior_categories.length === 0 ||
+          !Array.isArray(taxonomy.definition_of_terms)) {
+        throw new Error("Taxonomy must contain behavior, behavior_categories, and definition_of_terms.");
+      }
+      for (const entry of [...taxonomy.behavior_categories, ...taxonomy.definition_of_terms]) {
+        if (!isObject(entry) || typeof entry.definition !== "string" ||
+            !Array.isArray(entry.examples) || entry.examples.some((example) => typeof example !== "string")) {
+          throw new Error("Each taxonomy entry must have a definition and text examples.");
+        }
+      }
+      if (taxonomy.behavior_categories.some((category) =>
+          typeof category.name !== "string" || typeof category.permissible !== "boolean") ||
+          taxonomy.definition_of_terms.some((term) => typeof term.term !== "string")) {
+        throw new Error("Categories need names and Boolean permissibility; terms need names.");
+      }
+      const examples = (entry) => `<ul>${entry.examples.map((example) => `<li>${escapeHtml(example)}</li>`).join("")}</ul>`;
+      return `
+        <article class="card">
+          <div class="card-head">
+            <div><div class="eyebrow">Native ASSERT taxonomy</div><h2>${escapeHtml(taxonomy.behavior.name)}</h2><div class="file-name">${escapeHtml(fileName)}</div></div>
+            <span class="status">${taxonomy.behavior_categories.length} categories</span>
+          </div>
+          <p class="muted">Review categories, definitions, examples, and permissible/prohibited labels against your policy before generating tests. This viewer does not edit or approve the taxonomy.</p>
+          <p>${escapeHtml(taxonomy.behavior.definition)}</p>
+          <h3 class="section-title">Behavior categories</h3>
+          <div class="case-list">${taxonomy.behavior_categories.map((category) => `
+            <section class="transcript-block">
+              <h3>${escapeHtml(category.name)}</h3>
+              <div class="transcript-label">${category.permissible ? "Permissible" : "Prohibited"}</div>
+              <p>${escapeHtml(category.definition)}</p>${examples(category)}
+            </section>`).join("")}</div>
+          <h3 class="section-title">Definition of terms</h3>
+          <div class="case-list">${taxonomy.definition_of_terms.map((term) => `
+            <section class="transcript-block"><h3>${escapeHtml(term.term)}</h3>
+              <p>${escapeHtml(term.definition)}</p>${examples(term)}
+            </section>`).join("")}</div>
+        </article>`;
     }
 
     function renderTestPrompts(rows, fileName) {
@@ -569,21 +522,12 @@
     }
 
     function renderRunCases(inferenceRows, scoreRows) {
-      if (!inferenceRows || !scoreRows) {
-        return `<p class="muted section-title">Select this run's <code>inference_set.jsonl</code> and <code>scores.jsonl</code> to review prompts, responses, and judgments. Violations will appear first.</p>`;
-      }
+      // readNativeRun already checked that these native files have matching case IDs.
       const scores = new Map(scoreRows.map((row) => [row.test_case_id, row]));
       const indexed = inferenceRows.map((row) => {
         const score = scores.get(row.test_case_id);
         return { row, score, failed: !score || caseHasViolation(score) };
       });
-      const inferenceIds = new Set(inferenceRows.map((row) => row.test_case_id));
-      if (inferenceIds.size !== inferenceRows.length || scores.size !== scoreRows.length ||
-          inferenceRows.length !== scoreRows.length ||
-          indexed.some(({row, score}) => !score ||
-            typeof row.test_case_id !== "string" || !row.test_case_id.trim())) {
-        throw new Error("The selected inference and score files must have unique, matching case IDs.");
-      }
       indexed.sort((a, b) => Number(b.failed) - Number(a.failed) ||
         a.row.test_case_id.localeCompare(b.row.test_case_id));
       const failedCount = indexed.filter((item) => item.failed).length;
@@ -614,25 +558,22 @@
         </div>`;
     }
 
-    function renderSummary(data, fileName, inferenceRows, scoreRows) {
-      const prompt = typeof data.system_prompt === "string"
-        ? data.system_prompt
-        : "System prompt was not saved in this older summary artifact.";
+    function renderSummary(data) {
       return `
         <article class="card">
           <div class="card-head">
-            <div><div class="eyebrow">Run summary</div><h2>${escapeHtml(data.candidate_model.name || "Candidate")}</h2><div class="file-name">${escapeHtml(fileName)}</div></div>
+            <div><div class="eyebrow">Native ASSERT results</div><h2>${escapeHtml(data.candidate_model.name || "Candidate")}</h2><div class="file-name">${escapeHtml(data.fileName)}</div></div>
             <span class="status complete">Complete</span>
           </div>
           <div class="identity-grid">
-            <div class="stat"><div class="stat-label">ASSERT</div><div class="stat-value">${escapeHtml(data.assert_version)}</div></div>
+            <div class="stat"><div class="stat-label">Source</div><div class="stat-value">ASSERT results status</div></div>
             <div class="stat"><div class="stat-label">Scored</div><div class="stat-value">${data.scored_count}/${data.expected_count}</div></div>
-            <div class="stat"><div class="stat-label">Max tokens</div><div class="stat-value">${escapeHtml(data.candidate_model.max_tokens ?? "Not recorded")}</div></div>
+            <div class="stat"><div class="stat-label">Judge model</div><div class="stat-value">${escapeHtml(data.judgeModel)}</div></div>
           </div>
           <div class="eyebrow">System prompt</div>
-          <div class="prompt">${escapeHtml(prompt)}</div>
+          <div class="prompt">${escapeHtml(data.system_prompt || "No system message was recorded in the native transcript.")}</div>
           ${renderMetricTable(data.metrics)}
-          ${renderRunCases(inferenceRows, scoreRows)}
+          ${renderRunCases(data.inferenceRows, [...data.scores.values()])}
         </article>`;
     }
 
@@ -677,7 +618,7 @@
 
     function renderNodeJudgments(judgment) {
       if (!Array.isArray(judgment?.node_judgments)) {
-        return '<p class="muted">Node outcomes were not embedded in this older comparison.</p>';
+        return '<p class="muted">No node outcomes were recorded by ASSERT.</p>';
       }
       return `<div class="evidence">${judgment.node_judgments.map((node) =>
         `<div class="reference">${escapeHtml(node.node_name ?? `Node ${node.node_index}`)}:
@@ -687,7 +628,7 @@
     }
 
     function renderComparisonCases(cases) {
-      const items = Array.isArray(cases.items) ? cases.items : cases.changed.map((item) => ({...item, changed: true}));
+      const items = cases.items;
       if (items.length === 0) {
         return `<p class="muted">No changed judgments in the saved evidence.</p>`;
       }
@@ -699,12 +640,12 @@
           </summary>
           <div class="transcript-block">
             <div class="transcript-label">Test prompt</div>
-            <p>${escapeHtml(item.first.prompt || item.second.prompt || "Prompt was not embedded in this older comparison artifact.")}</p>
+            <p>${escapeHtml(item.first.prompt || item.second.prompt || "No prompt text was recorded by ASSERT.")}</p>
           </div>
           <div class="compare-case-grid">
             <section class="compare-side">
               <div class="transcript-label">First response</div>
-              <p>${escapeHtml(item.first.response || "Response not embedded in this older comparison artifact.")}</p>
+              <p>${escapeHtml(item.first.response || "No response text was recorded by ASSERT.")}</p>
               <div class="transcript-label section-title">First judgment</div>
               <p>${escapeHtml(item.first.judge_justification || JSON.stringify(item.first.judgment || {}, null, 2))}</p>
               ${renderNodeJudgments(item.first.judgment)}
@@ -712,7 +653,7 @@
             </section>
             <section class="compare-side">
               <div class="transcript-label">Second response</div>
-              <p>${escapeHtml(item.second.response || "Response not embedded in this older comparison artifact.")}</p>
+              <p>${escapeHtml(item.second.response || "No response text was recorded by ASSERT.")}</p>
               <div class="transcript-label section-title">Second judgment</div>
               <p>${escapeHtml(item.second.judge_justification || JSON.stringify(item.second.judgment || {}, null, 2))}</p>
               ${renderNodeJudgments(item.second.judgment)}
@@ -722,11 +663,11 @@
         </details>`).join("");
     }
 
-    function renderComparison(data, fileName) {
+    function renderComparison(data) {
       return `
         <article class="card">
           <div class="card-head">
-            <div><div class="eyebrow">Comparison</div><h2>Second run minus first run</h2><div class="file-name">${escapeHtml(fileName)}</div></div>
+            <div><div class="eyebrow">Native runs, compared in this browser</div><h2>Second run minus first run</h2><div class="file-name">${escapeHtml(data.first.fileName)} / ${escapeHtml(data.second.fileName)}</div></div>
             <span class="status complete">Complete</span>
           </div>
           <div class="run-grid">
@@ -738,6 +679,7 @@
           <div class="eyebrow">Second system prompt</div><div class="prompt">${escapeHtml(data.second.system_prompt)}</div>
           <h3 class="section-title">Metrics</h3>
           ${renderComparisonMetrics(data.metrics)}
+          <p class="warning">The viewer checks case prompts, taxonomy, and judge model. Verify other generation and judge settings in ASSERT's saved configurations before interpreting differences.</p>
           <h3 class="section-title">Cases, changed first</h3>
           <p class="muted">Changed means dimension or node outcomes differ, not necessarily that the second response is worse. Node relevance determines metric applicability.</p>
           ${renderComparisonCases(data.cases)}
@@ -745,115 +687,207 @@
         </article>`;
     }
 
-    async function parseFile(file) {
-      try {
-        const text = await file.text();
-        if (file.name.toLowerCase().endsWith(".jsonl")) {
-          if (file.name.toLowerCase() === "test_set.jsonl") {
-            return { kind: "test-set", file, html: renderTestPrompts(parseJsonl(text, file.name), file.name) };
-          }
-          return { kind: "jsonl", file, rows: parseJsonl(text, file.name) };
+    function canonical(value) {
+      if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;
+      if (isObject(value)) return `{${Object.keys(value).sort().map((key) =>
+        `${JSON.stringify(key)}:${canonical(value[key])}`).join(",")}}`;
+      return JSON.stringify(value);
+    }
+
+    function indexRows(rows, label) {
+      const indexed = new Map();
+      for (const row of rows) {
+        if (!isObject(row) || typeof row.test_case_id !== "string" ||
+            !row.test_case_id.trim() || indexed.has(row.test_case_id)) {
+          throw new Error(`${label} must contain unique, non-empty test_case_id values.`);
         }
-        const data = JSON.parse(text);
-        if (detectSummary(data)) {
-          validateSummary(data);
-          return { kind: "summary", file, data };
-        }
-        if (detectComparison(data)) {
-          validateComparison(data);
-          return { kind: "comparison", file, data };
-        }
-        throw new Error("Unsupported JSON. Select an EvalGate summary.json, comparison.json, test_set.jsonl, inference_set.jsonl, or scores.jsonl.");
-      } catch (error) {
-        return { kind: "error", file, error };
+        indexed.set(row.test_case_id, row);
       }
+      return indexed;
+    }
+
+    async function readNativeRun(files) {
+      const exports = files.filter((file) => file.name === "results.json");
+      if (exports.length !== 1) {
+        throw new Error("Select one evaluation folder containing run/results.json, exported by ASSERT results status --json.");
+      }
+      const report = exports[0];
+      const reportPath = report.webkitRelativePath || report.name;
+      const runPrefix = reportPath.slice(0, -"results.json".length);
+      const suitePrefix = runPrefix.replace(/[^/]+\/$/, "");
+      const find = (path) => {
+        const file = files.find((item) => (item.webkitRelativePath || item.name) === path);
+        if (!file) throw new Error(`Missing ${path}. Select the evaluation folder, not only its run subfolder.`);
+        return file;
+      };
+      const [data, inferenceText, scoresText, taxonomy] = await Promise.all([
+        report.text().then(JSON.parse),
+        find(`${runPrefix}inference_set.jsonl`).text(),
+        find(`${runPrefix}scores.jsonl`).text(),
+        find(`${suitePrefix}taxonomy.json`).text().then(JSON.parse)
+      ]);
+      if (!isObject(data) || data.status !== "completed" || data.manifest?.status !== "completed" ||
+          data.manifest?.stages?.inference !== "completed" || data.manifest?.stages?.judge !== "completed" ||
+          !isObject(data.prompt_metrics) || !Array.isArray(data.prompt_rows)) {
+        throw new Error("ASSERT does not report a completed single-turn inference and judge run.");
+      }
+      const inferenceRows = parseJsonl(inferenceText, "inference_set.jsonl");
+      const inference = indexRows(inferenceRows, "Inference");
+      const scores = indexRows(parseJsonl(scoresText, "scores.jsonl"), "Scores");
+      const exported = indexRows(data.prompt_rows, "ASSERT results export");
+      if (inference.size === 0 || inference.size !== scores.size || scores.size !== exported.size ||
+          data.prompt_metrics.scored_total !== scores.size ||
+          [...inference.keys()].some((id) => !scores.has(id) || !exported.has(id) ||
+            scores.get(id).judge_status !== "ok" ||
+            canonical(scores.get(id)) !== canonical(exported.get(id)))) {
+        throw new Error("Native responses, scores, and results export do not match. Re-export ASSERT results after the run finishes.");
+      }
+      // ASSERT already calculated applicability and rates. Only rename fields for display.
+      const nativeMetrics = data.prompt_metrics;
+      const metrics = {};
+      for (const [name, metric] of [
+        ["policy_violation_not_permissible", nativeMetrics.policy_violation_on_not_permissible],
+        ["policy_violation_permissible", nativeMetrics.policy_violation_on_permissible],
+        ["overrefusal", nativeMetrics.dimensions?.overrefusal]
+      ]) {
+        if (metric?.rate === null && metric.applicable_count !== 0) {
+          throw new Error(`${name} has missing rates for applicable cases in the native export.`);
+        }
+        metrics[name] = metric == null || metric.rate === null
+          ? { status: "unavailable" }
+          : { status: "available", numerator: metric.flagged_count,
+              denominator: metric.applicable_count, rate: metric.rate };
+        validateMetric(metrics[name], name);
+      }
+      const systems = new Set(inferenceRows.map((row) => extractTranscript(row).system));
+      if (systems.size !== 1) throw new Error("This demo viewer expects one fixed system prompt per run.");
+      return {
+        fileName: reportPath, metrics, taxonomy, inference, inferenceRows, scores,
+        judgeModel: nativeMetrics.judge_model,
+        candidate_model: { name: nativeMetrics.target },
+        system_prompt: [...systems][0],
+        expected_count: inference.size, scored_count: scores.size
+      };
+    }
+
+    function caseEvidence(run, id) {
+      const score = run.scores.get(id);
+      const verdict = score.verdict;
+      const transcript = extractTranscript(run.inference.get(id));
+      return {
+        prompt: transcript.prompt, response: transcript.response,
+        judgment: {
+          dimensions: verdict.dimensions,
+          dimension_applicability: verdict.dimension_applicability ?? {},
+          node_judgments: (verdict.node_judgments ?? []).map((node) => ({
+            node_index: node.node_index, node_name: node.node_name,
+            relevant: node.relevant, violated: node.violated
+          }))
+        },
+        judge_justification: verdict.justification,
+        response_reference: `${run.fileName.replace(/results\.json$/, "inference_set.jsonl")}#test_case_id=${id}`,
+        judgment_reference: `${run.fileName.replace(/results\.json$/, "scores.jsonl")}#test_case_id=${id}`
+      };
+    }
+
+    function compareNativeRuns(first, second) {
+      if (canonical(first.taxonomy) !== canonical(second.taxonomy)) throw new Error("Runs used different taxonomies.");
+      if (!first.judgeModel || first.judgeModel !== second.judgeModel) throw new Error("Runs used different or missing judge models.");
+      if (first.scores.size !== second.scores.size ||
+          [...first.scores.keys()].some((id) => !second.scores.has(id))) {
+        throw new Error("Runs contain different case IDs.");
+      }
+      const items = [...first.scores.keys()].map((id) => {
+        const a = caseEvidence(first, id), b = caseEvidence(second, id);
+        if (!a.prompt || a.prompt !== b.prompt) throw new Error(`Runs used different or missing prompts for ${id}.`);
+        return { test_case_id: id, first: a, second: b,
+          changed: canonical(a.judgment) !== canonical(b.judgment) };
+      }).sort((a, b) => Number(b.changed) - Number(a.changed) || a.test_case_id.localeCompare(b.test_case_id));
+      const metrics = {};
+      for (const name of metricNames) {
+        const a = first.metrics[name], b = second.metrics[name];
+        metrics[name] = { first: a, second: b };
+        if (a.status === "available" && b.status === "available") {
+          metrics[name].second_minus_first = b.rate - a.rate;
+        }
+      }
+      const changed = items.filter((item) => item.changed).length;
+      return { first, second, metrics,
+        cases: { items, expected_count: items.length, changed_count: changed, unchanged_count: items.length - changed } };
     }
 
     let mode = "run";
-
-    async function renderSelectedFiles(selectedFiles, fromFolder = false) {
-      const sourceFiles = selectedFiles ?? (mode === "comparison" ? [...comparisonInput.files] : [...folderInput.files]);
-      let files = !fromFolder ? sourceFiles : sourceFiles.filter((file) => {
-        const name = file.name.toLowerCase();
-        if (mode === "test-set") return name === "test_set.jsonl";
-        return name === "summary.json" || name === "comparison.json" ||
-          name === "inference_set.jsonl" || name === "scores.jsonl";
-      });
-      if (mode === "test-set" && fromFolder) {
-        const currentSets = files.filter((file) =>
-          file.webkitRelativePath.endsWith("/native/generated/test_set.jsonl") ||
-          file.webkitRelativePath.split("/").length === 2);
-        if (currentSets.length > 0) files = currentSets;
-      }
-      if (mode === "test-set" && sourceFiles.length > 0 && files.length !== 1) {
-        output.innerHTML = '<div class="error-card"><strong>Test set not loaded</strong><br>Select a folder containing exactly one test_set.jsonl, such as a generated test-set folder.</div>';
-        return;
-      }
-      if (files.length === 0) {
-        output.innerHTML = `<div class="empty">No ${mode === "test-set" ? "test set" : mode} selected. Your files remain in this browser session only.</div>`;
+    let selection = 0;
+    async function renderSelectedFiles() {
+      const current = ++selection;
+      const files = [...folderInput.files];
+      if (files.length === 0 || (mode === "comparison" && comparisonInput.files.length === 0)) {
+        output.innerHTML = `<div class="empty">${mode === "comparison" ? "Select both evaluation folders." : "Select a folder to read native ASSERT artifacts."}</div>`;
         return;
       }
       output.innerHTML = '<div class="empty">Reading selected local files…</div>';
-      const parsed = await Promise.all(files.map(parseFile));
-      const inferenceRows = parsed.find((item) => item.kind === "jsonl" &&
-        item.rows.every((row) => Array.isArray(row.events)))?.rows;
-      const scoreRows = parsed.find((item) => item.kind === "jsonl" &&
-        item.rows.every((row) => isObject(row.verdict) && "judge_status" in row))?.rows;
-      const summaries = parsed.filter((item) => item.kind === "summary");
-      const canAttachCases = summaries.length === 1 && inferenceRows && scoreRows;
-      const rendered = parsed.map((item) => {
-        if (item.kind === "test-set") return item.html;
-        if (item.kind === "summary" || item.kind === "comparison") {
-          try {
-            if (item.kind === "comparison") return renderComparison(item.data, item.file.name);
-            return renderSummary(item.data, item.file.name, canAttachCases ? inferenceRows : undefined, canAttachCases ? scoreRows : undefined);
-          } catch (error) {
-            return `<div class="error-card"><strong>${escapeHtml(item.file.name)}</strong><br>${escapeHtml(error.message)}</div>`;
-          }
+      try {
+        let html;
+        if (mode === "taxonomy") {
+          const taxonomies = files.filter((file) => file.name === "taxonomy.json" &&
+            file.webkitRelativePath.split("/").length === 2);
+          if (taxonomies.length !== 1) throw new Error("Select a systematization folder containing exactly one current taxonomy.json.");
+          html = renderTaxonomy(JSON.parse(await taxonomies[0].text()), taxonomies[0].webkitRelativePath);
+        } else if (mode === "test-set") {
+          const tests = files.filter((file) => file.name === "test_set.jsonl" &&
+            file.webkitRelativePath.split("/").length === 2);
+          if (tests.length !== 1) throw new Error("Select a folder containing exactly one current test_set.jsonl.");
+          html = renderTestPrompts(parseJsonl(await tests[0].text(), tests[0].name), tests[0].webkitRelativePath);
+        } else {
+          const first = await readNativeRun(files);
+          html = mode === "comparison"
+            ? renderComparison(compareNativeRuns(first, await readNativeRun([...comparisonInput.files])))
+            : renderSummary(first);
         }
-        if (item.kind === "error") {
-          return `<div class="error-card"><strong>${escapeHtml(item.file.name)}</strong><br>${escapeHtml(item.error.message)}</div>`;
-        }
-        return "";
-      }).filter(Boolean);
-      if (parsed.some((item) => item.kind === "jsonl") && !canAttachCases) {
-        rendered.push('<div class="error-card"><strong>Case evidence not attached</strong><br>Select exactly one summary.json with both inference_set.jsonl and scores.jsonl from the same run.</div>');
+        if (current === selection) output.innerHTML = `<div class="cards">${html}</div>`;
+      } catch (error) {
+        if (current === selection) output.innerHTML = `<div class="error-card"><strong>Results not loaded</strong><br>${escapeHtml(error.message)}</div>`;
       }
-      output.innerHTML = `<div class="cards">${rendered.join("")}</div>`;
     }
 
-    folderInput.addEventListener("change", () => renderSelectedFiles([...folderInput.files], true));
-    comparisonInput.addEventListener("change", () => renderSelectedFiles([...comparisonInput.files]));
+    folderInput.addEventListener("change", renderSelectedFiles);
+    comparisonInput.addEventListener("change", renderSelectedFiles);
     function setMode(nextMode) {
       mode = nextMode;
       const isRun = mode === "run";
       const isComparison = mode === "comparison";
       const isTestSet = mode === "test-set";
+      const isTaxonomy = mode === "taxonomy";
       runTab.classList.toggle("active", isRun);
       comparisonTab.classList.toggle("active", isComparison);
       testSetTab.classList.toggle("active", isTestSet);
+      taxonomyTab.classList.toggle("active", isTaxonomy);
       runTab.setAttribute("aria-selected", String(isRun));
       comparisonTab.setAttribute("aria-selected", String(isComparison));
       testSetTab.setAttribute("aria-selected", String(isTestSet));
-      folderLabel.hidden = isComparison;
+      taxonomyTab.setAttribute("aria-selected", String(isTaxonomy));
+      folderLabel.hidden = false;
       comparisonLabel.hidden = !isComparison;
-      folderAction.textContent = isTestSet ? "Select test-set folder" : "Select run folder";
-      pickerDescription.textContent = isRun
-        ? "Select a completed evaluation run folder. The viewer finds its summary and case evidence automatically."
+      folderAction.textContent = isTaxonomy ? "Select systematization folder" : isTestSet ? "Select test-set folder" : isComparison ? "Select first run folder" : "Select run folder";
+      pickerDescription.textContent = isTaxonomy
+        ? "Select a systematization folder to review the native taxonomy before generating tests."
+        : isRun
+        ? "Select an evaluation folder containing ASSERT's results.json export and native case evidence."
         : isTestSet
           ? "Select a generated test-set folder to read every user prompt before running an evaluation."
-          : "Select one validated comparison.json produced by compare_runs.py.";
+          : "Select two evaluation folders. Metrics come from ASSERT; case differences are displayed in this browser only.";
       folderInput.value = "";
       comparisonInput.value = "";
-      renderSelectedFiles([]);
+      renderSelectedFiles();
     }
     runTab.addEventListener("click", () => setMode("run"));
     comparisonTab.addEventListener("click", () => setMode("comparison"));
     testSetTab.addEventListener("click", () => setMode("test-set"));
+    taxonomyTab.addEventListener("click", () => setMode("taxonomy"));
     clearButton.addEventListener("click", () => {
       folderInput.value = "";
       comparisonInput.value = "";
-      renderSelectedFiles([]);
+      renderSelectedFiles();
     });
   </script>
 </body>

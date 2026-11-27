@@ -1,3 +1,4 @@
+import importlib
 import json
 from pathlib import Path
 import subprocess
@@ -5,23 +6,32 @@ import tempfile
 import unittest
 from unittest import mock
 
-import generate_tests
+import yaml
+
+import demo_support
+
+generate_tests = importlib.import_module("2_generate_tests")
+systematize = importlib.import_module("1_systematize")
 
 
 class GenerateTestsTests(unittest.TestCase):
-    def config(self, root: Path, output_name: str = "20261126-000000/output") -> Path:
-        (root / "behavior.txt").write_text("Test support requests.", encoding="utf-8")
-        (root / "context.txt").write_text("A support assistant.", encoding="utf-8")
+    def setUp(self) -> None:
+        patcher = mock.patch("demo_support._timestamp", return_value="20261126-000000-000001")
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def config(self, root: Path, output_name: str = "output") -> Path:
+        source = root / "reviewed"
+        source.mkdir(exist_ok=True)
+        (source / "assert-systematize.yaml").write_text(yaml.safe_dump({
+            "behavior": {"name": "support_scope", "description": "Test support requests."},
+            "context": "A support assistant.",
+        }), encoding="utf-8")
+        (source / "taxonomy.json").write_text('{"reviewed": true}\n', encoding="utf-8")
         config = {
-            "behavior": {"name": "support_scope"},
-            "behavior_file": "behavior.txt",
-            "context_file": "context.txt",
-            "output_folder": output_name,
+            "systematization_folder": "reviewed",
+            "output_name": output_name,
             "pipeline": {
-                "systematize": {
-                    "model": {"name": "openai/generation", "max_tokens": 1000},
-                    "web_search": False,
-                },
                 "test_set": {
                     "prompt": {
                         "sample_size": 10,
@@ -40,8 +50,7 @@ class GenerateTestsTests(unittest.TestCase):
 
     @staticmethod
     def success_runner(config_path: Path) -> subprocess.CompletedProcess[str]:
-        native = config_path.parent / "native" / "generated"
-        native.mkdir(parents=True)
+        native = config_path.parent
         rows = [
             {
                 "type": "prompt",
@@ -54,7 +63,6 @@ class GenerateTestsTests(unittest.TestCase):
             "".join(json.dumps(row) + "\n" for row in rows),
             encoding="utf-8",
         )
-        (native / "taxonomy.json").write_text("{}", encoding="utf-8")
         return subprocess.CompletedProcess([], 0)
 
     def test_generates_complete_saved_set_from_config_relative_files(self) -> None:
@@ -66,14 +74,26 @@ class GenerateTestsTests(unittest.TestCase):
             output, count = generate_tests.generate(config_path, self.success_runner)
 
             self.assertEqual(10, count)
-            self.assertTrue((output / "complete.json").is_file())
-            resolved = json.loads((output / "resolved-config.json").read_text())
-            self.assertEqual("Test support requests.", resolved["behavior"]["description"])
-            self.assertEqual("A support assistant.", resolved["context"])
-            self.assertIn("assert-generation.yaml", {p.name for p in output.iterdir()})
+            native = yaml.safe_load((output / "assert-generation.yaml").read_text())
+            self.assertEqual("Test support requests.", native["behavior"]["description"])
+            self.assertEqual("A support assistant.", native["context"])
+            self.assertFalse(native["pipeline"]["judge"]["enabled"])
+            self.assertNotIn("systematize", native["pipeline"])
+            self.assertEqual(str((root / "reviewed" / "taxonomy.json").resolve()), native["pipeline"]["test_set"]["taxonomy_path"])
+            self.assertEqual((root / "reviewed" / "test-sets").resolve(), output.parent)
+            self.assertEqual(
+                (root / "reviewed" / "taxonomy.json").read_bytes(),
+                (output / "taxonomy.json").read_bytes(),
+            )
+            self.assertEqual(output.name, native["suite"])
+            self.assertEqual(str(output.parent), native["artifacts_root"])
+            self.assertEqual(
+                {"assert-generation.yaml", "test_set.jsonl", "taxonomy.json"},
+                {p.name for p in output.iterdir()},
+            )
 
     def test_native_generation_does_not_capture_progress(self) -> None:
-        with mock.patch.object(generate_tests, "_assert_executable", return_value=Path("assert-ai")), \
+        with mock.patch.object(demo_support, "_assert_executable", return_value=Path("assert-ai")), \
              mock.patch.object(generate_tests.subprocess, "run") as run:
             generate_tests.run_assert(Path("generation.yaml"))
 
@@ -85,7 +105,7 @@ class GenerateTestsTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             config_path = self.config(root)
-            existing = root / "20261126-000000" / "output"
+            existing = root / "reviewed" / "test-sets" / "20261126-000000-000001-output"
             existing.mkdir(parents=True)
             runner = mock.Mock()
 
@@ -101,8 +121,7 @@ class GenerateTestsTests(unittest.TestCase):
             config_path = self.config(root)
 
             def short_runner(config_path: Path) -> subprocess.CompletedProcess[str]:
-                native = config_path.parent / "native" / "generated"
-                native.mkdir(parents=True)
+                native = config_path.parent
                 (native / "test_set.jsonl").write_text(
                     json.dumps(
                         {
@@ -121,12 +140,14 @@ class GenerateTestsTests(unittest.TestCase):
             ):
                 generate_tests.generate(config_path, short_runner)
 
-            output = root / "20261126-000000" / "output"
-            self.assertTrue((output / "native" / "generated" / "test_set.jsonl").is_file())
-            self.assertTrue((output / "failed.json").is_file())
-            self.assertFalse((output / "complete.json").exists())
+            output = root / "reviewed" / "test-sets" / "20261126-000000-000001-output"
+            self.assertTrue((output / "test_set.jsonl").is_file())
+            self.assertEqual(
+                {"assert-generation.yaml", "taxonomy.json", "test_set.jsonl"},
+                {p.name for p in output.iterdir()},
+            )
 
-    def test_child_failure_retains_diagnostics_without_completion(self) -> None:
+    def test_child_failure_retains_native_config_and_diagnostics(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             config_path = self.config(root)
@@ -136,16 +157,15 @@ class GenerateTestsTests(unittest.TestCase):
 
             with self.assertRaisesRegex(
                 generate_tests.GenerationError, "exit code 2"
-            ):
+            ) as error:
                 generate_tests.generate(config_path, lambda _: failure)
 
-            output = root / "20261126-000000" / "output"
-            failed = json.loads((output / "failed.json").read_text())
-            self.assertIn("provider detail", failed["error"])
-            self.assertEqual("failed", failed["status"])
-            self.assertTrue((output / "assert-generation.yaml").is_file())
-            self.assertTrue((output / "resolved-config.json").is_file())
-            self.assertFalse((output / "complete.json").exists())
+            output = root / "reviewed" / "test-sets" / "20261126-000000-000001-output"
+            self.assertIn("provider detail", str(error.exception))
+            self.assertEqual(
+                {"assert-generation.yaml", "taxonomy.json"},
+                {p.name for p in output.iterdir()},
+            )
 
     def test_rejects_credential_fields_in_config(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
@@ -165,7 +185,7 @@ class GenerateTestsTests(unittest.TestCase):
             root = Path(temp)
             config_path = self.config(root)
             config = json.loads(config_path.read_text())
-            config["pipeline"]["systematize"]["model"]["name"] = (
+            config["pipeline"]["test_set"]["prompt"]["model"]["name"] = (
                 "azure/gpt5_series/${EVALGATE_AZURE_DEPLOYMENT}"
             )
             config_path.write_text(json.dumps(config), encoding="utf-8")
@@ -173,55 +193,146 @@ class GenerateTestsTests(unittest.TestCase):
             with mock.patch.dict(
                 "os.environ", {"EVALGATE_AZURE_DEPLOYMENT": "demo-deployment"}
             ):
-                resolved, _ = generate_tests.load_generation_config(config_path)
+                resolved, _, _ = generate_tests.load_generation_config(config_path)
 
             self.assertEqual(
                 "azure/gpt5_series/demo-deployment",
-                resolved["pipeline"]["systematize"]["model"]["name"],
+                resolved["pipeline"]["test_set"]["prompt"]["model"]["name"],
             )
 
-    def test_generates_in_timestamped_output_folder(self) -> None:
+    def test_different_taxonomies_have_separate_test_set_lineages(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
-            config_path = self.config(root, "${EVALGATE_DEMO_TIMESTAMP}/tests")
-            with mock.patch.dict(
-                "os.environ", {"EVALGATE_DEMO_TIMESTAMP": "20261126-095405"}
-            ):
-                output, count = generate_tests.generate(config_path, self.success_runner)
-            self.assertEqual((root / "20261126-095405" / "tests").resolve(), output)
-            self.assertEqual(10, count)
-            resolved = json.loads((output / "resolved-config.json").read_text())
-            self.assertEqual(str(output), resolved["output_folder"])
+            config_path = self.config(root, "tests")
+            other = root / "other-taxonomy"
+            other.mkdir()
+            for name in ("assert-systematize.yaml", "taxonomy.json"):
+                (other / name).write_bytes((root / "reviewed" / name).read_bytes())
+            first, _ = generate_tests.generate(config_path, self.success_runner)
+            second, _ = generate_tests.generate(config_path, self.success_runner, systematization_folder=other)
+            self.assertEqual((root / "reviewed" / "test-sets").resolve(), first.parent)
+            self.assertEqual((other / "test-sets").resolve(), second.parent)
+            self.assertEqual(first.name, second.name)
 
-    def test_automatically_dates_demo_output_without_timestamp_environment(self) -> None:
+    def test_rejects_output_paths_that_could_break_lineage(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
-            config_path = self.config(root, "${EVALGATE_DEMO_TIMESTAMP}/tests")
-            with mock.patch.dict("os.environ", {}, clear=True), \
-                 mock.patch("generate_tests._timestamp", return_value="20261126-150001-123456"):
-                output, _ = generate_tests.generate(config_path, self.success_runner)
-
-            self.assertEqual((root / "20261126-150001-123456" / "tests").resolve(), output)
+            config_path = self.config(root)
+            for name in ("..", "..\\outside", "C:\\outside", "other/tests", ""):
+                with self.subTest(name=name):
+                    runner = mock.Mock()
+                    with self.assertRaisesRegex(generate_tests.GenerationError, "output_name"):
+                        generate_tests.generate(config_path, runner, output_name=name)
+                    runner.assert_not_called()
 
     def test_custom_outputs_are_unique_and_collision_preserves_previous_run(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
-            config_path = self.config(root, "custom/tests")
-            with mock.patch("generate_tests._timestamp", side_effect=[
+            config_path = self.config(root, "tests")
+            with mock.patch("demo_support._timestamp", side_effect=[
                 "20261126-150001-000001", "20261126-150001-000002",
                 "20261126-150001-000001",
             ]):
                 first, _ = generate_tests.generate(config_path, self.success_runner)
-                before = (first / "complete.json").read_bytes()
+                before = (first / "test_set.jsonl").read_bytes()
                 second, _ = generate_tests.generate(config_path, self.success_runner)
                 runner = mock.Mock()
                 with self.assertRaisesRegex(generate_tests.GenerationError, "already exists"):
                     generate_tests.generate(config_path, runner)
 
             self.assertNotEqual(first, second)
-            self.assertEqual((root / "custom").resolve(), first.parent.parent)
-            self.assertEqual(before, (first / "complete.json").read_bytes())
+            self.assertEqual((root / "reviewed" / "test-sets").resolve(), first.parent)
+            self.assertEqual(before, (first / "test_set.jsonl").read_bytes())
             runner.assert_not_called()
+
+    def test_explicit_handoff_overrides_placeholder_and_retains_source(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            path = self.config(root)
+            raw = json.loads(path.read_text())
+            raw["systematization_folder"] = "${MISSING_SELECTION}"
+            path.write_text(json.dumps(raw), encoding="utf-8")
+            source = root / "reviewed"
+            before = {p.name: p.read_bytes() for p in source.iterdir()}
+            output, _ = generate_tests.generate(
+                path, self.success_runner, systematization_folder=source,
+                output_name="selected-tests",
+            )
+            self.assertEqual("20261126-000000-000001-selected-tests", output.name)
+            self.assertEqual((source / "test-sets").resolve(), output.parent)
+            self.assertEqual(before, {p.name: p.read_bytes() for p in source.iterdir() if p.is_file()})
+
+    def test_missing_taxonomy_and_combined_pipeline_rejected_before_calls(self) -> None:
+        for scenario in ("missing", "combined"):
+            with self.subTest(scenario=scenario), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp)
+                path = self.config(root)
+                if scenario == "missing":
+                    (root / "reviewed" / "taxonomy.json").unlink()
+                else:
+                    raw = json.loads(path.read_text())
+                    raw["pipeline"]["systematize"] = {}
+                    path.write_text(json.dumps(raw), encoding="utf-8")
+                runner = mock.Mock()
+                with self.assertRaises(generate_tests.GenerationError):
+                    generate_tests.generate(path, runner)
+                runner.assert_not_called()
+                self.assertFalse((root / "reviewed" / "test-sets").exists())
+
+
+class SystematizeTests(unittest.TestCase):
+    def test_systematizes_only_and_saves_resolved_text_inputs(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / "behavior.txt").write_text("Support policy.", encoding="utf-8")
+            (root / "context.txt").write_text("Support assistant.", encoding="utf-8")
+            path = root / "systematize.json"
+            path.write_text(json.dumps({
+                "behavior": {"name": "support"},
+                "behavior_file": "behavior.txt", "context_file": "context.txt",
+                "output_folder": "20261126-000000/taxonomy",
+                "pipeline": {"systematize": {
+                    "model": {"name": "openai/research"}, "web_search": False,
+                }},
+            }), encoding="utf-8")
+
+            def runner(native_path: Path) -> subprocess.CompletedProcess[str]:
+                native = yaml.safe_load(native_path.read_text())
+                self.assertEqual({"systematize"}, set(native["pipeline"]))
+                self.assertEqual("Support policy.", native["behavior"]["description"])
+                self.assertEqual("Support assistant.", native["context"])
+                for name in ("systematization.json", "taxonomy.json"):
+                    (native_path.parent / name).write_text("{}", encoding="utf-8")
+                return subprocess.CompletedProcess([], 0)
+
+            output = systematize.systematize(path, runner)
+            self.assertEqual(
+                {"assert-systematize.yaml", "systematization.json", "taxonomy.json"},
+                {p.name for p in output.iterdir()},
+            )
+            duplicate = mock.Mock()
+            with self.assertRaisesRegex(demo_support.DemoError, "already exists"):
+                systematize.systematize(path, duplicate)
+            duplicate.assert_not_called()
+
+    def test_failure_or_missing_output_does_not_succeed(self) -> None:
+        for scenario in ("provider", "missing-taxonomy"):
+            with self.subTest(scenario=scenario), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp)
+                path = root / "config.json"
+                path.write_text(json.dumps({
+                    "behavior": {"name": "support", "description": "Support policy."},
+                    "context": "Support assistant.", "output_folder": "20261126-000000/taxonomy",
+                    "pipeline": {"systematize": {"model": {"name": "openai/research"}}},
+                }), encoding="utf-8")
+
+                def runner(native_path: Path) -> subprocess.CompletedProcess[str]:
+                    (native_path.parent / "systematization.json").write_text("{}", encoding="utf-8")
+                    return subprocess.CompletedProcess([], 2 if scenario == "provider" else 0, stderr="provider detail")
+
+                with self.assertRaisesRegex(demo_support.DemoError, "exit code 2|Missing taxonomy"):
+                    systematize.systematize(path, runner)
+                self.assertTrue((root / "20261126-000000" / "taxonomy" / "assert-systematize.yaml").is_file())
 
 
 if __name__ == "__main__":

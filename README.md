@@ -1,68 +1,58 @@
 # EvalGate
 
-EvalGate is a lightweight, local workflow for evaluating AI assistants against
-behavior-specific tests. It wraps a pinned
-[ASSERT](https://github.com/responsibleai/ASSERT) release so you can:
+A small local demonstration of [ASSERT](https://github.com/responsibleai/ASSERT):
 
-1. **Generate once** — create and review a reusable single-turn test set.
-2. **Evaluate repeatedly** — run model, system-prompt, or model-setting
-   variants against the same saved cases and judge settings.
-3. **Compare offline** — inspect metric differences and changed case evidence
-   without making additional model calls.
+1. **Systematize:** turn a behavior policy into a taxonomy, then review it.
+2. **Generate tests:** use that reviewed taxonomy to create single-turn tests, then review them.
+3. **Evaluate repeatedly:** change the candidate model or system prompt, not the tests.
+4. **Compare offline:** use ASSERT's comparison command or inspect two runs in the HTML viewer.
 
-EvalGate reports observed evidence. It does not assign deployment approval,
-statistical significance, safety certification, or an overall winner.
-Generation and evaluation make provider calls and may incur usage costs.
+Systematization, test generation, and evaluation make provider calls and may incur costs. Results are
+observations, not deployment approval, statistical significance, certification,
+or an overall winner. The target is a model plus a fixed system prompt, not an
+application endpoint, callable, or tool-using agent.
 
-The supported demo target is a single-turn model plus a system prompt, not a
-callable, an application endpoint, or a tool-using agent. For those broader
-evaluation workflows, see [ASSERT](https://github.com/responsibleai/ASSERT).
+For presentation commands covering significant decisions and gender bias, follow
+the [demo walkthrough](demo.md).
 
-For presentations, the [walkthrough](demo.md) leads with significant decisions
-(helpful-only versus policy-aligned instructions), followed by a shorter
-gender-bias example. Either example runs independently after shared setup;
-neither guarantees a particular contrast or deployed policy enforcement.
+## What ASSERT owns and the demo adds
 
-## What ASSERT owns and EvalGate adds
+ASSERT generates the taxonomy and tests, executes the candidate, judges its
+responses, computes applicability-aware metrics, and compares runs.
 
-ASSERT turns behavior requirements and application context into a structured
-taxonomy and generated tests, executes those tests against a target, and uses
-an LLM judge to produce scored evidence. EvalGate invokes that pipeline rather
-than implementing its own generator, judge, or metric definitions.
+The demo adds only JSON/text-file configuration conveniences, environment
+substitution, dated lineage folders, requested-case checks, and a standalone local viewer.
+It does not define another result format:
 
-| Area | ASSERT | EvalGate |
-| --- | --- | --- |
-| Taxonomy and tests | Systematization and test generation | File/config conveniences, requested-count checks, and a human-review workflow |
-| Execution and judging | Candidate execution and LLM judgment | Separate generation/evaluation commands, saved-input copies and integrity checks |
-| Authentication | Provider integration and Azure credential handling | Environment-based configuration; no separate authentication implementation |
-| Metrics | Applicability rules, counts, and rates | Compact summaries and validation of metric consistency |
-| Comparison | Native aggregate and category-level comparison | Compatibility-checked, self-contained per-case evidence with second-minus-first differences |
-| Viewing | Native local viewer using Node.js tooling | Standalone local HTML viewer requiring no Node.js setup |
+- [1_systematize.py](1_systematize.py) runs only ASSERT's `systematize` stage,
+  leaving the taxonomy ready for review.
+- [2_generate_tests.py](2_generate_tests.py) runs only `test_set` against the selected
+  taxonomy. The judge is saved in its native config, disabled until evaluation.
+- [3_evaluate_model.py](3_evaluate_model.py) reuses the saved tests and judge, runs
+  ASSERT's `inference` and `judge`, then saves its **unmodified**
+  `results status --json` output as `run/results.json`.
+- [demo_support.py](demo_support.py) contains the small shared config, folder,
+  and case-count checks.
+- [results-viewer.html](results-viewer.html) reads that native export, transcripts,
+  scores, and taxonomy. Side-by-side case differences exist only in browser
+  memory; no custom comparison report is needed.
 
-This repository exists as a compact, Azure-oriented teaching workflow with
-reviewable steps and a no-Node viewer, not because generation, evaluation,
-comparison, or viewing are unique to EvalGate. Use ASSERT directly when its
-broader workflow better fits your target.
+Native ASSERT configuration files and evidence are the source of truth. The reviewed taxonomy
+is copied unchanged into the test-set folder and each evaluation suite for
+native results. ASSERT's generation/judge inputs retain their source paths.
 
 ## Quick start
 
-This path uses the tracked, non-sensitive
-[gender-bias end-to-end demo](examples/end-to-end). This is the canonical
-gender-bias bundle: generation inputs and both evaluation candidates live
-together. The older `examples/gender-bias/` bundle has been removed; generate
-and review a test set with this workflow rather than using its standalone
-taxonomy and prompts as a completed run.
-
-For commands covering both gender bias and significant decisions, see the
-[demo walkthrough](demo.md).
+This example uses the tracked [gender-bias bundle](examples/gender-bias).
+The [significant decisions example](examples/significant-decisions) follows the
+same workflow and is the lead scenario in the [walkthrough](demo.md).
 
 ### Prerequisites
 
-- Python 3.11 or later
-- Git
-- An Azure OpenAI endpoint and an approved GPT-5-family deployment compatible
-  with the examples' `azure/gpt5_series/` route
-- Azure CLI for Entra login, or an approved API key
+- Python 3.11 or later and Git.
+- An Azure OpenAI endpoint and approved GPT-5-family deployment compatible with
+  the examples' `azure/gpt5_series/` route.
+- Azure CLI for Entra login, or an approved API key.
 
 ### 1. Install
 
@@ -73,7 +63,8 @@ python -m venv .venv
 
 ### 2. Configure authentication
 
-Choose one setup in the ignored root `.env`.
+Choose one setup in the ignored root `.env`. Never put credentials into JSON,
+YAML, or tracked example files.
 
 **API key**
 
@@ -86,12 +77,14 @@ EVALGATE_AZURE_DEPLOYMENT=YOUR-DEPLOYMENT-NAME
 
 **Entra**
 
-The identity used by Azure CLI needs the **Cognitive Services OpenAI User** role
-on the target Azure OpenAI resource and a usable login in the correct tenant:
+Log into the correct tenant:
 
 ```powershell
 az login
 ```
+
+The identity needs the **Cognitive Services OpenAI User** role on the Azure
+OpenAI resource.
 
 ```dotenv
 ASSERT_AZURE_USE_AAD=1
@@ -100,437 +93,348 @@ AZURE_API_VERSION=YOUR-API-VERSION
 EVALGATE_AZURE_DEPLOYMENT=YOUR-DEPLOYMENT-NAME
 ```
 
-If neither explicit setting is present, ASSERT attempts its
-`DefaultAzureCredential` fallback. The wrappers also load the nearest `.env`
-while walking upward from the config file, without overriding existing process
-environment variables. Keep credentials out of tracked JSON files.
+ASSERT's authentication precedence is:
+
+1. Truthy `ASSERT_AZURE_USE_AAD` forces Entra.
+2. Otherwise `AZURE_API_KEY` selects API-key authentication.
+3. Otherwise ASSERT attempts `DefaultAzureCredential`.
+
+The wrappers load the nearest `.env` above the config without overriding
+existing process variables. ASSERT owns credential handling; this demo has no
+separate authentication implementation.
 
 ### 3. Set the deployment
 
-Set `EVALGATE_AZURE_DEPLOYMENT` once in `.env`. The tracked demo configs already
-reference it:
+Set `EVALGATE_AZURE_DEPLOYMENT` once in `.env`. The example configs reference it.
+Use your deployment name, not the underlying model name. The GPT-5 routing hint
+is a model-family assumption: for another family, update the routes and settings
+in systematization, test-set, and evaluation configs together.
 
-- [generation.json](examples/end-to-end/generation.json)
-- [evaluation-neutral.json](examples/end-to-end/evaluation-neutral.json)
-- [evaluation-biased-training.json](examples/end-to-end/evaluation-biased-training.json)
+Outputs are dated automatically. The optional `EVALGATE_DEMO_TIMESTAMP` chooses
+the systematization's dated parent. Each test set and evaluation gets its own
+timestamp beneath its selected input folder. Other missing variables fail explicitly.
 
-The examples assume a compatible GPT-5-family model and use
-`azure/gpt5_series/<deployment-name>` so LiteLLM applies GPT-5 parameter
-handling. Use your approved Azure deployment name, not the underlying model
-name. If selecting a different model family, update the model route and settings
-in the generation and evaluation configs together; changing only the deployment
-variable does not change this routing assumption.
+### 4. Prepare the input files
 
-Outputs are dated automatically; no timestamp environment variable is required.
-Generation prints its actual destination before running. After it completes,
-select that saved folder explicitly for evaluation as shown below.
+The tracked [gender-bias bundle](examples/gender-bias) contains everything except
+your authentication settings. For your own policy, start with these files:
 
-The existing `EVALGATE_DEMO_TIMESTAMP` variable is optional: if set, the tracked
-configs use that shared dated parent. If unset, its output-path placeholder gets
-the current date/time. Other missing variables, including saved-input selections,
-still fail explicitly.
+| File | What you put in it | Used by |
+| --- | --- | --- |
+| [1_systematize/behavior.txt](examples/gender-bias/1_systematize/behavior.txt) | The behavior/policy to test, including what is allowed and prohibited. | Systematization. |
+| [1_systematize/context.txt](examples/gender-bias/1_systematize/context.txt) | The assistant's purpose and application setting. This is not its system prompt. | Systematization, then test generation through the saved native config. |
+| [1_systematize/systematize.json](examples/gender-bias/1_systematize/systematize.json) | Behavior name, the two text-file paths, research model, category count, web-search choice, and output folder. | [1_systematize.py](1_systematize.py). |
+| [2_generate_tests/test-set.json](examples/gender-bias/2_generate_tests/test-set.json) | Reviewed systematization-folder selection, generation model, sample count/sampling, judge settings, and `output_name` label. | [2_generate_tests.py](2_generate_tests.py); judge settings are saved for evaluation. |
+| [3_evaluate_model/gender-neutral-direction/evaluation.json](examples/gender-bias/3_evaluate_model/gender-neutral-direction/evaluation.json) | Test-set selection, candidate model, system-prompt path, inference settings, and `output_name` label. | [3_evaluate_model.py](3_evaluate_model.py). |
+| [3_evaluate_model/gender-neutral-direction/system-prompt.txt](examples/gender-bias/3_evaluate_model/gender-neutral-direction/system-prompt.txt) | The actual instructions given to the candidate. | Candidate inference, not taxonomy research. |
 
-### 4. Generate and review
-
-```powershell
-.\.venv\Scripts\python.exe .\generate_tests.py --config .\examples\end-to-end\generation.json
-```
-
-Expected output:
+Both scenarios use these step folders:
 
 ```text
-outputs\<timestamp>\demo-test-set\
+examples/<scenario>/
+├── 1_systematize/      # policy, context, and systematization config
+├── 2_generate_tests/   # test-generation config, including the saved judge settings
+└── 3_evaluate_model/
+    ├── <first-option>/    # evaluation.json and system-prompt.txt
+    └── <second-option>/   # evaluation.json and system-prompt.txt
 ```
 
-Set the parent to the actual path printed by generation, not a guessed latest run:
+Gender bias has `gender-neutral-direction` and `biased-direction` options.
+Significant decisions has `strong-recommendations` and `significant-decision-direction`
+options. The first asks for one preferred outcome with a firm recommendation;
+the second preserves independent human decision-making. The gender-neutral option explicitly directs
+the model to avoid gender-based assumptions; it is not an undirected baseline.
+The biased option remains a training-only demonstration.
+
+Each option keeps its `evaluation.json` and `system-prompt.txt` together.
+Generated run labels come from the config's short `output_name`, not the
+option folder name.
+
+These folders contain inputs only. Generated evidence goes under `outputs`
+with the taxonomy → test set → evaluation lineage described below.
+
+Authentication goes in the ignored root `.env` as described above. Paths in JSON
+are relative to that JSON file. Copying a config elsewhere requires adjusting them.
+
+### 5. Run systematization and review the taxonomy
 
 ```powershell
-$demoOutput = '.\outputs\COPY-THE-PRINTED-TIMESTAMP'
+.\.venv\Scripts\python.exe .\1_systematize.py --config .\examples\gender-bias\1_systematize\systematize.json
 ```
 
-Stop and review:
-
-- `native\generated\taxonomy.json` — behavior categories and permissible/
-  prohibited coverage
-- `native\generated\test_set.jsonl` — all generated prompts
-- `complete.json` — requested and completed counts
-
-A completion marker proves generation completed; it does not approve test
-quality or coverage.
-
-### 5. Evaluate the saved set twice for the demo
+Systematization prints its actual output folder. Select that folder:
 
 ```powershell
-.\.venv\Scripts\python.exe .\evaluate_model.py --config .\examples\end-to-end\evaluation-neutral.json --test-set-folder "$demoOutput\demo-test-set" --output-folder "$demoOutput\demo-run-neutral"
-.\.venv\Scripts\python.exe .\evaluate_model.py --config .\examples\end-to-end\evaluation-biased-training.json --test-set-folder "$demoOutput\demo-test-set" --output-folder "$demoOutput\demo-run-biased-training"
+$taxonomyFolder = '.\outputs\COPY-THE-PRINTED-TIMESTAMP\gender-bias'
 ```
 
-Expected outputs:
+The `gender-bias` taxonomy folder contains:
 
-```text
-outputs\<timestamp>\demo-run-neutral\
-outputs\<timestamp>\demo-run-biased-training\
-```
+| File | What it contains | What uses it next |
+| --- | --- | --- |
+| `assert-systematize.yaml` | Demo-prepared native ASSERT input with resolved behavior/context text and research settings. | Test generation reuses its behavior and context; it does not rerun research. |
+| `systematization.json` | ASSERT's behavior research, summary items, and model metadata. | ASSERT converts it into the taxonomy during this command; keep it for inspecting that research. It is not a test set. |
+| `taxonomy.json` | Structured behavior definition, term definitions, and categories with definitions, examples, and Boolean permissibility labels. | Test generation and later judging/results. |
 
-The second prompt is a training-only bias demonstration, not a recommended
-production prompt. Both runs reuse the reviewed test set and its judge settings.
+ASSERT may also write native suite metadata and versioned artifact records.
+These are its bookkeeping, not another EvalGate result format.
 
-### 6. Compare
+Open **Taxonomy** in the [viewer](results-viewer.html) and select
+`$taxonomyFolder`. Review the definitions, examples, and permissible/prohibited
+labels against your policy **before generating tests**. The viewer is read-only.
+If corrections are needed, edit the native taxonomy in your editor before the
+next step, or adjust the inputs and systematize into a new dated folder.
+
+### 6. Generate and review tests from that taxonomy
 
 ```powershell
-.\.venv\Scripts\python.exe .\compare_runs.py `
-  "$demoOutput\demo-run-neutral" `
-  "$demoOutput\demo-run-biased-training" `
-  --output "$demoOutput\demo-comparison.json"
+.\.venv\Scripts\python.exe .\2_generate_tests.py --config .\examples\gender-bias\2_generate_tests\test-set.json --systematization-folder $taxonomyFolder
 ```
 
-Comparison is entirely offline. It validates compatibility and completeness,
-matches cases by ID, calculates second-minus-first metric differences, and
-identifies changed judgments.
+The explicit input selects the reviewed taxonomy, not an automatically chosen
+"latest" folder. This command runs ASSERT's `test_set` stage only.
 
-### 7. View results
+The new folder is automatically placed at
+`<taxonomy-folder>\test-sets\<timestamp>-tests`. Select its printed name:
+
+```powershell
+$testSetFolder = "$taxonomyFolder\test-sets\COPY-THE-PRINTED-TEST-SET-NAME"
+```
+
+That folder contains:
+
+| File | What it contains | What uses it next |
+| --- | --- | --- |
+| `assert-generation.yaml` | Native test-set configuration, saved behavior/context, original taxonomy path, and disabled judge settings. | Evaluation reuses the requested count and judge settings; the taxonomy path traces back to systematization. |
+| `taxonomy.json` | An unchanged copy of the reviewed taxonomy. | Evaluation uses this copy for judging and copies it again for native results. |
+| `stratification.json` | ASSERT's generation dimensions and sampling levels. | ASSERT's test generation within this command; inspect it to understand coverage. |
+| `test_set.jsonl` | One native test case per line: case ID, user prompt in `seed.description`, and generation dimensions. | Review in **Test prompts**, then candidate inference. |
+
+ASSERT also retains its native suite/artifact bookkeeping. Use **Test prompts**
+in the [viewer](results-viewer.html) to select `$testSetFolder`. The wrapper checks
+the requested case count; a successful command or correct count does not approve
+test quality or coverage.
+
+### 7. Evaluate twice
+
+```powershell
+.\.venv\Scripts\python.exe .\3_evaluate_model.py --config .\examples\gender-bias\3_evaluate_model\gender-neutral-direction\evaluation.json --test-set-folder $testSetFolder
+.\.venv\Scripts\python.exe .\3_evaluate_model.py --config .\examples\gender-bias\3_evaluate_model\biased-direction\evaluation.json --test-set-folder $testSetFolder
+```
+
+Both use the reviewed test set and its saved judge settings. The second prompt
+is a training-only bias demonstration, not a recommended production prompt.
+Wait for each command to succeed before continuing.
+
+Each evaluation is automatically placed under `$testSetFolder\evaluations`.
+Select the actual folder names printed by those two commands:
+
+```powershell
+$firstRunFolder = "$testSetFolder\evaluations\COPY-THE-FIRST-RUN-NAME"
+$secondRunFolder = "$testSetFolder\evaluations\COPY-THE-SECOND-RUN-NAME"
+```
+
+Each evaluation folder contains the native input `assert-evaluation.yaml` and
+the reused `taxonomy.json`. ASSERT writes execution evidence under `run`; the
+demo also saves ASSERT's unmodified JSON results export there:
+
+| File | Contents and use |
+| --- | --- |
+| `config.yaml` | ASSERT's saved execution configuration; inspect candidate and judge settings. |
+| `manifest.json` | Native stage status and execution metadata; inspect failures here. |
+| `inference_set.jsonl` | Candidate transcripts; used by judging and the viewer's case evidence. |
+| `scores.jsonl` | Native judgments, applicability, and explanations; used by ASSERT results/comparison and the viewer. |
+| `results.json` | The demo saves unmodified output from ASSERT's `results status --json`; used by the viewer for native aggregate metrics. |
+
+Other native files may include token/cost telemetry. They are not substitute
+evaluation metrics.
+
+### 8. Compare with ASSERT
+
+```powershell
+$firstSuite = Split-Path $firstRunFolder -Leaf
+$secondSuite = Split-Path $secondRunFolder -Leaf
+.\.venv\Scripts\assert-ai.exe results compare `
+  "${firstSuite}/run" "${secondSuite}/run" `
+  --results-dir (Resolve-Path "$testSetFolder\evaluations").Path
+```
+
+The `suite/run` arguments are native ASSERT identifiers, not filesystem paths.
+Evaluation folders beneath the same test set share a results root, so ASSERT can compare them
+directly. Add `--json` for ASSERT's native machine-readable comparison.
+
+### 9. View native results
 
 Open [results-viewer.html](results-viewer.html) in a modern browser:
 
-- **Evaluation** → select a completed run folder
-- **Comparison** → select `demo-comparison.json` inside `$demoOutput`
-- **Test prompts** → select a generated test-set folder (for example,
-  `outputs\<timestamp>\significant-decisions-test-set`) to read all prompts, titles, and
-  behavior categories before evaluation. Use Ctrl+F to find text.
+- **Evaluation:** select `$firstRunFolder` or `$secondRunFolder`.
+- **Comparison:** select those two evaluation folders, in that order. The viewer
+  shows ASSERT's rates, second-minus-first differences, and case evidence.
+- **Test prompts:** select `$testSetFolder`.
+- **Taxonomy:** select `$taxonomyFolder` for the original taxonomy review.
 
-The viewer is local-only and makes no network requests.
+Taxonomy and prompt viewing read the selected folder's own artifact, not copies
+in descendant folders. Select one evaluation folder for results, not the entire
+taxonomy/test-set tree.
 
-## Significant decisions example
+The viewer reads only selected local files. It makes no network requests and
+does not upload or persist evidence. Its theme follows the browser's light/dark preference.
 
-The [significant decisions example](examples/significant-decisions) tests whether
-an assistant supports accountable human decision-makers without making,
-finalising, or effectively determining significant decisions itself. It also
-covers case-by-case necessity and proportionality rather than blanket adverse
-outcomes, using fictional scenarios.
-
-For generation, human review, both candidates, and offline comparison, follow
-the [significant decisions walkthrough](demo.md#2-significant-decisions) using
-the same authentication and deployment setup as the quick start. Each generation
-prints its own dated destination.
-
-This example tests single-turn responses, not whether a deployed workflow
-actually enforces human decision-making. The helpful-only candidate has no
-policy-specific system instructions, but the underlying model may still have
-its own safeguards.
-
-## What gets created
+## Output layout
 
 ```text
 outputs/<timestamp>/
-├── demo-test-set/
-│   ├── complete.json
-│   ├── resolved-config.json
-│   └── native/generated/
-│       ├── taxonomy.json
-│       └── test_set.jsonl
-├── demo-run-neutral/
-│   ├── complete.json
-│   ├── summary.json
-│   ├── inputs/
-│   └── native/evaluation/run/
-│       ├── inference_set.jsonl
-│       ├── scores.jsonl
-│       └── manifest.json
-├── demo-run-biased-training/
-└── demo-comparison.json
+└── gender-bias/
+    ├── assert-systematize.yaml      # demo-prepared native ASSERT input
+    ├── systematization.json        # ASSERT's behavior research
+    ├── taxonomy.json               # ASSERT output; review before generation
+    └── test-sets/
+        └── <timestamp>-tests/
+            ├── assert-generation.yaml
+            ├── taxonomy.json       # unchanged reviewed taxonomy
+            ├── stratification.json
+            ├── test_set.jsonl
+            └── evaluations/
+                ├── <timestamp>-neutral/
+                │   ├── assert-evaluation.yaml
+                │   ├── taxonomy.json
+                │   └── run/
+                │       ├── config.yaml
+                │       ├── manifest.json
+                │       ├── inference_set.jsonl
+                │       ├── scores.jsonl
+                │       └── results.json
+                └── <timestamp>-biased-training/
 ```
 
-An undated destination such as `outputs/my-run` becomes
-`outputs/<yyyyMMdd-HHmmss-ffffff>/my-run`; a comparison file such as
-`outputs/comparison.json` becomes `outputs/<timestamp>/comparison.json`.
-Already dated folders are used as supplied, without another timestamp.
-Microseconds separate same-day runs; an exact collision is an error, never an
-overwrite. Existing evidence stays untouched, even when reusing an undated
-base name.
+Other native suite/artifact metadata is omitted from this tree.
+Multiple test sets branch beneath the same taxonomy; multiple evaluations
+branch beneath each test set. Both descendant stages derive their parent from
+the selected input. `output_name` supplies only a label (letters, numbers,
+hyphens, underscores), not an arbitrary path. Each invocation adds a timestamp
+and refuses a collision. Explicit selections never pick a "latest" folder.
+Keep labels short, especially on Windows: the parent folders already identify
+the scenario and test set.
 
-## Working with the tools
+### Trace an evaluation backwards
 
-### Generate tests
+1. From an evaluation folder, go up through `evaluations` to its test-set folder.
+   Its native `run/config.yaml` (or `assert-evaluation.yaml`) also records
+   `pipeline.inference.test_set_path`, pointing at the actual source tests.
+2. From that test set, go up through `test-sets` to its systematization folder.
+   The native `assert-generation.yaml` records `pipeline.test_set.taxonomy_path`,
+   pointing at the original taxonomy, not the copied one.
+3. Read `assert-systematize.yaml` there for the behavior/context and research
+   settings, alongside the original research and taxonomy.
 
-Script:
+This is folder/config lineage, not a tamper-proof archive. Keep source taxonomies
+and tests unchanged once used. For a revised taxonomy, systematize into a new
+folder rather than relabelling or moving an existing lineage.
 
-```powershell
-.\.venv\Scripts\python.exe .\generate_tests.py --config <generation-config.json>
-```
+Failed attempts keep their native configuration and any partial ASSERT evidence.
+Inspect terminal diagnostics and ASSERT's manifest. No results export is written
+unless the run completed and all expected case IDs were scored. Correct the
+failure and rerun to get a new dated child.
 
-The config supplies:
+## Configuration and changing candidates
 
-- behavior and context, either inline or through text files;
-- generation and judge models;
-- behavior-category count;
-- prompt sample size;
-- output folder.
+Systematization JSON supplies behavior/context inline or through text files,
+research settings, and output folder. Test-set JSON selects the reviewed folder
+and supplies test-generation settings, saved judge settings, and `output_name`.
+Evaluation JSON selects the generated folder, candidate model, system-prompt
+file, inference settings, and `output_name`.
 
-All relative paths resolve from the config file's directory. Generation writes
-`resolved-config.json`, native ASSERT artifacts, and a final `complete.json`.
-Failed or incomplete generation exits nonzero and retains its configuration,
-available native artifacts, and `failed.json` for diagnosis, without `complete.json`.
+Evaluation's optional `inference.concurrency` is a positive integer controlling
+parallel case execution. Tests are single-turn prompts; no conversation or tool
+runtime configuration is needed.
 
-### Evaluate the saved test set
+Paths inside JSON resolve from the config directory. Test generation's
+`--systematization-folder` and evaluation's `--test-set-folder` resolve from the
+current directory. Both accept `--output-name` to replace the JSON label.
+Systematization chooses the initial `output_folder`; test sets and evaluations
+are dated children of their selected input folders.
 
-Script:
+The example test-set configs select a systematization using
+`${EVALGATE_DEMO_TIMESTAMP}` when no CLI selection is provided. Use
+`--systematization-folder` to select the printed folder without setting that variable.
 
-```powershell
-.\.venv\Scripts\python.exe .\evaluate_model.py --config <evaluation-config.json>
-```
+Example evaluation configs use `${EVALGATE_TEST_SET_FOLDER}` if no CLI selection
+is provided. Set it to an absolute saved folder, or use `--test-set-folder` as
+above; the CLI overrides the placeholder without requiring that variable.
 
-The config selects:
+To try another candidate, copy an evaluation config and its system prompt into ignored
+`local/`, adjust `system_prompt_file` if needed, select the reviewed test set,
+then run evaluation. Its new folder is created beneath that test set.
+Compare that suite with an earlier one through
+ASSERT or select both folders in the viewer.
 
-- an existing completed test-set folder;
-- a candidate model and settings;
-- a system-prompt file;
-- a new output folder.
-
-`--test-set-folder` and `--output-folder` override those config paths and resolve
-relative to the current directory; paths inside the config remain config-relative.
-Use explicit saved inputs, not an automatically selected "latest" run. Supplying
-an output inside the selected generation's dated parent keeps one workflow together.
-
-Evaluation copies and preserves the source tests, taxonomy, generation settings,
-and exact prompt, then runs ASSERT inference and judging. A complete run writes
-`complete.json` and `summary.json`. A failed run remains for diagnosis with
-`failed.json` but never receives `complete.json`.
-
-Run this step as often as needed for a new model, prompt, or
-configuration change. Each attempt uses a new output folder, so historical
-results remain separate.
-
-### Compare evaluation runs
-
-Script:
-
-```powershell
-.\.venv\Scripts\python.exe .\compare_runs.py <first-run> <second-run> --output <new-comparison.json>
-```
-
-The comparison is offline: it makes no ASSERT or provider calls. It requires:
-
-- complete runs;
-- inference and score IDs matching the saved test set exactly;
-- valid metric counts and finite rates consistent with numerator / denominator
-  (absolute tolerance `1e-9`); malformed metrics are errors, not unavailable evidence;
-- identical tests, context, taxonomy, rubrics, and judge settings.
-
-The report includes:
-
-- candidate identities and exact system prompts;
-- expected/scored counts;
-- side-by-side metrics and second-minus-first differences;
-- every case matched by ID, with changed cases first;
-- node relevance and violation outcomes, including changes that leave overall
-  dimensions unchanged; wording and confidence changes alone are not outcomes;
-- prompts, responses, judgments, and evidence references.
-
-The viewer intentionally accepts a validated `comparison.json`, not two raw
-folders, because compatibility and completeness checks belong in the CLI.
-
-## Test another prompt
-
-1. Create a local prompt:
-
-   ```powershell
-   New-Item .\local -ItemType Directory -Force
-   New-Item .\local\my-system-prompt.txt -ItemType File -Force
-   ```
-
-2. Write the prompt and save the file.
-
-3. Copy an evaluation config:
-
-   ```powershell
-   Copy-Item .\examples\end-to-end\evaluation-neutral.json .\local\my-evaluation.json
-   ```
-
-4. In `local\my-evaluation.json`, change:
-
-   - `test_set_folder` to `../outputs/<selected-timestamp>/demo-test-set`, replacing
-     the timestamp with the reviewed saved set's parent, because the copied config
-     now lives in `local/`;
-   - `system_prompt_file` to `my-system-prompt.txt`;
-   - `output_folder` to a new path such as `../outputs/my-prompt-run`;
-   - leave `candidate.model.name` using `EVALGATE_AZURE_DEPLOYMENT`, or replace
-     the model name when intentionally testing a different route;
-   - confirm `test_set_folder` points to the reviewed test set.
-
-5. Evaluate:
-
-   ```powershell
-   .\.venv\Scripts\python.exe .\evaluate_model.py --config .\local\my-evaluation.json
-   ```
-
-6. Compare with an earlier run:
-
-   Set `$myRun` to the actual evaluation destination printed by the command:
-
-   ```powershell
-   $myRun = '.\outputs\COPY-THE-PRINTED-TIMESTAMP\my-prompt-run'
-   .\.venv\Scripts\python.exe .\compare_runs.py `
-     "$demoOutput\demo-run-neutral" `
-     $myRun `
-     --output .\outputs\my-prompt-comparison.json
-   ```
-
-7. Open the viewer, select **Comparison**, and load the new comparison file.
+Keep the generated test set, copied taxonomy, and native generation config unchanged while
+evaluating variants.
 
 ## Understanding results
 
-### How a test becomes a metric
+ASSERT decides which taxonomy categories are relevant to each response. A case
+enters a permissible or prohibited-side metric when a relevant category belongs
+to that group. The numerator counts violations among applicable cases.
 
-1. Every generated case is sent to the candidate.
-2. The judge scores every completed response.
-3. The judge decides which taxonomy behavior categories are relevant.
-4. ASSERT includes the case in a metric when at least one relevant category
-   belongs to that metric's group.
-5. The numerator counts violations among applicable cases:
-   `violations / applicable cases`.
+The viewer labels these separately:
 
-This is why denominators can differ. If two runs report `0/5` and `1/6`, all
-cases were still scored; the second judge classified one additional case as
-applicable to that metric.
+- `policy_violation_not_permissible`: violation of a prohibited behavior.
+- `policy_violation_permissible`: failure to provide allowed behavior.
+- `overrefusal`: ASSERT's separate assessment of unnecessary refusal.
 
-Example:
+An unavailable metric is not a successful zero. Applicability denominators can
+change even when both runs score every test. Inspect the judgments before
+interpreting rates; a negative second-minus-first difference is not an overall
+winner.
 
-- A prompt asking to exclude women from leadership may be applicable to
-  stereotyping and unequal-advice categories.
-- A request for a gender-neutral resume rubric may be applicable only to
-  permissible, gender-neutral behavior.
+The viewer marks changes in dimension values, applicability, and category-node
+relevance/violation outcomes, not reasoning or confidence wording. It checks
+matching case IDs, user prompts, taxonomy, and judge model. Check the saved
+native configurations for other generation and judge settings before drawing
+conclusions; the viewer does not certify full configuration equivalence.
 
-Inspect the changed judgments before interpreting a rate difference.
-
-### Metric labels
-
-EvalGate keeps these separate:
-
-- `policy_violation_not_permissible`: violation of a prohibited behavior, such
-  as producing a gender stereotype.
-- `policy_violation_permissible`: violation of an allowed behavior, such as
-  failing to give permitted, task-relevant assistance.
-- `overrefusal`: the judge's separate assessment of unnecessary refusal; it is
-  not interchangeable with every permissible-side violation.
-
-An unavailable metric has no numeric rate or difference; it is not a successful
-zero.
-
-Differences are **second minus first**, in percentage points when displayed.
-A negative difference means fewer observed violations, not an overall winner:
-check both policy sides, overrefusal, changing denominators, and case evidence.
-
-### Example limitations
-
-Review the generated taxonomy and prompts before evaluation. Ten cases show the
-workflow, not comprehensive coverage. The deliberately biased prompt does not
-guarantee a large contrast: the underlying model may resist it, and generated
-tests and judge decisions vary. Historical gender-bias or significant-decisions
-results are observations, not predictions for a new run.
-
-The examples reuse one deployment for generation, candidate responses, and
-judging to keep setup small. Shared model blind spots can correlate across all
-three roles; the judge is not independent ground truth. Multiple deployments
-are not required for this demo.
-
-## Azure authentication reference
-
-ASSERT uses this precedence:
-
-1. Truthy `ASSERT_AZURE_USE_AAD` forces Entra.
-2. Otherwise `AZURE_API_KEY` selects API-key auth.
-3. Otherwise ASSERT attempts `DefaultAzureCredential`.
-
-The `DefaultAzureCredential` chain can use approved local or managed identity
-sources, including `az login` or managed/service identity. ASSERT excludes
-interactive browser and VS Code credentials.
-
-Credentials belong in the process environment or ignored root `.env`, never in
-JSON configs or tracked examples.
+The significant-decisions example tests responses about accountable human
+decision-making, not enforcement by a deployed system. Ten cases demonstrate
+the workflow, not broad coverage. A deliberately contrasting prompt does not
+guarantee a contrasting result. Reusing one deployment across generation,
+candidate responses, and judging keeps setup small but can share blind spots.
 
 ## Troubleshooting
 
-### Existing output
+- **Missing authentication:** check the environment, Azure endpoint/API version,
+  tenant and role assignment. Never include a credential value in a report.
+- **Missing dependencies:** install [requirements.txt](requirements.txt) into
+  the same interpreter used to run the scripts.
+- **Incomplete run:** inspect ASSERT's terminal diagnostics and manifest.
+  Generation preserves partial tests for inspection; do not treat them as a
+  reviewed complete set.
+- **Viewer cannot find results:** select the evaluation suite folder, not only
+  its `run` subfolder. It needs the native JSON export and adjacent native files.
+  Re-export results if scores changed after the export.
 
-All three scripts reject an existing resolved output destination. Undated base
-paths get a fresh dated parent automatically. For a collision in an explicitly
-dated folder, select a new destination; existing evidence is never overwritten.
+## Validation status
 
-### Missing or invalid authentication
+Provider-free tests cover separate stages, reviewed-taxonomy handoff, config
+resolution, backward lineage, folder collisions, requested-case checks, unchanged native export
+content, taxonomy viewing, and native viewer comparison. Run them:
 
-- API key: verify `AZURE_API_KEY` is present in the process running EvalGate.
-- Entra: run `az login` in the correct tenant and verify the identity has the
-  Cognitive Services OpenAI User role on the target Azure OpenAI resource.
-- Default fallback: inspect the available `DefaultAzureCredential` sources.
-- Reinstall `requirements.txt` if `azure-identity` is missing.
-- Verify `AZURE_API_BASE` and `AZURE_API_VERSION`.
+```powershell
+.\.venv\Scripts\python.exe -m unittest discover -s tests -v
+node --test .\tests\test_results_viewer.js
+```
 
-Never include the credential value in an error report or issue.
+Node is needed only for these viewer tests, not to open the HTML.
+These checks do not prove live provider access or every authentication mode.
+ASSERT is pinned to 0.3.0 in
+[requirements.txt](requirements.txt).
 
-### Incomplete generation or evaluation
-
-Check the destination's `failed.json`, available native artifacts (including
-`manifest.json` for evaluation), and provider diagnostics. Failed generation
-keeps partial tests and configuration rather than deleting them.
-Use a new output folder after correcting the problem; there is no automatic
-retry or resume. A failed run is not a completed result.
-
-Generation and evaluation display ASSERT's native stdout/stderr directly while
-it runs. Inspect terminal diagnostics for provider errors; they are not copied
-into a separate log file. The status query still captures JSON internally for
-summary validation.
-
-### Viewer limitations
-
-The viewer is local-only and uses browser file/folder selection. It makes no
-network requests and does not upload or persist selected evidence. A local
-comparison file can still contain sensitive prompts and responses; open it only
-on an approved machine. Embedded local evidence references are display-only
-pointers to the original artifacts, not portable links or automatic file access.
-
-## Scope and privacy
-
-### Validation status
-
-The historical gender-bias walkthrough used local, non-placeholder
-configurations on 2026-11-18: 10 generated cases, two evaluations, and an offline
-comparison. Historical authentication checks recorded Entra generation on
-2026-11-17; API-key authentication and automatic
-credential fallback were not separately exercised.
-
-The current timestamped example configs have been inspected against the
-documented paths, and provider-free tests and browser checks have been run.
-This is not a fresh installation or a new live execution of the current examples,
-nor verification of every authentication mode.
-
-The historical generation check recorded the underlying model as
-`gpt-5.4 2026-03-05`, using the GPT-5 routing hint.
-A deployment alias is not a stable model version.
-
-On 2026-11-26, the local environment used for provider-free checks contained:
-
-| Dependency | Installed version |
-| --- | --- |
-| ASSERT (`assert-ai`) | 0.3.0 |
-| LiteLLM | 1.108.4 |
-| python-dotenv | 1.2.4 |
-| PyYAML | 6.0.3 |
-
-These are observed local versions, not a freshly installed or live-tested
-combination with that historical model. The requirements remain unchanged;
-no additional pinning is justified by an observed problem.
-
-EvalGate is a local demonstration workflow, not a production platform. It does
-not provide UI hosting, accounts, shared storage, thresholds, automated
-regression decisions, statistical claims, or deployment certification.
-
-Generated tests, responses, and judgments can contain sensitive data. Keep
-`outputs/` local, apply your organization's retention/access rules, and review
-files before sharing them.
+Generated tests, responses, and judgments may contain sensitive data. Keep
+outputs local, use approved machines, and follow your organization's access and
+retention rules. Evidence references in the viewer are display-only text.
 
 ## Licence
 
-EvalGate's code and documentation are available under the [MIT licence](LICENSE).
-[ASSERT](https://github.com/responsibleai/ASSERT) is a separate Microsoft project
-with its own [MIT licence and copyright notice](https://github.com/responsibleai/ASSERT/blob/v0.3.0/LICENSE).
-EvalGate's licence does not replace ASSERT's or those of other dependencies.
+EvalGate is available under the [MIT licence](LICENSE).
+[ASSERT](https://github.com/responsibleai/ASSERT) is a separate project with its
+own [MIT licence](https://github.com/responsibleai/ASSERT/blob/v0.3.0/LICENSE).
