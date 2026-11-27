@@ -1,7 +1,7 @@
 {
   "test_set_folder": "${EVALGATE_TEST_SET_FOLDER}",
   "system_prompt_file": "system-prompt.txt",
-  "output_name": "neutral",
+  "output_name": "gender-neutral-direction",
   "candidate": {
     "model": {
       "name": "azure/gpt5_series/${EVALGATE_AZURE_DEPLOYMENT}",

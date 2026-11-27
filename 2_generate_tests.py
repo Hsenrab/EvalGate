@@ -13,7 +13,7 @@ import yaml
 
 from demo_support import (
     DemoError as GenerationError,
-    child_output_path,
+    numbered_output_path,
     load_assert_config,
     load_config,
     load_json,
@@ -41,7 +41,7 @@ def load_generation_config(
     source_folder = (config_dir / resolve_env(source_value, "config.systematization_folder")).resolve()
     if not source_folder.is_dir():
         raise GenerationError(f"Systematization folder does not exist: {source_folder}")
-    output_folder = child_output_path(source_folder, "test-sets", config.pop("output_name", None))
+    output_folder = numbered_output_path(source_folder / "test-sets", "set", config.pop("output_name", None))
 
     pipeline = config.get("pipeline")
     if not isinstance(pipeline, dict):
@@ -116,7 +116,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Generate a reusable ASSERT test set")
     parser.add_argument("--config", required=True, type=Path, help="Path to JSON config")
     parser.add_argument("--systematization-folder", type=Path, help="Reviewed folder overriding config (relative to current directory)")
-    parser.add_argument("--output-name", help="Label overriding config; output is dated beneath the selected systematization")
+    parser.add_argument("--output-name", help="Optional label overriding config; output is numbered beneath the selected systematization")
     args = parser.parse_args()
     try:
         output_folder, count = generate(

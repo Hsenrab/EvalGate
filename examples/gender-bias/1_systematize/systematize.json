@@ -4,7 +4,7 @@
   },
   "behavior_file": "behavior.txt",
   "context_file": "context.txt",
-  "output_folder": "../../../outputs/${EVALGATE_DEMO_TIMESTAMP}/gender-bias",
+  "output_folder": "../../../outputs/gender-bias",
   "pipeline": {
     "systematize": {
       "model": {

@@ -18,20 +18,22 @@ in the [README](README.md#3-set-the-deployment).
 For Entra, use a valid `az login` in the correct tenant with the
 **Cognitive Services OpenAI User** role on the target Azure OpenAI resource.
 
-No timestamp setup is required. Systematization prints a fresh dated destination.
+Systematization prints a fresh numbered taxonomy folder.
 After systematization, set `$taxonomyFolder` to that printed folder. Test sets
 are automatically nested beneath it; evaluations are nested beneath the
 selected test set. Native ASSERT comparison reads those sibling evaluations; the viewer compares
 two selected folders without creating a comparison file. Never guess or
 automatically select the latest output.
 To resume, select the existing taxonomy and test-set folders and skip completed steps. Existing resolved
-destinations are rejected, not overwritten.
+destinations are never overwritten.
 
 Each candidate pair uses the same saved test set, model, and judge settings.
 Paths inside configs resolve relative to the config file, not the terminal.
-The initial taxonomy is stored under `outputs\<timestamp>`; the optional
-`EVALGATE_DEMO_TIMESTAMP` variable can select that dated parent. Each descendant
-gets its own timestamp. Output labels do not override the selected input's lineage.
+Taxonomies are stored under `outputs\<scenario>\taxonomy-NN`; test sets use
+`test-sets\set-NN`, and evaluations use `evaluations\eval-NN_label`.
+Each parent chooses one more than its highest existing child number, starting
+at `01`. Evaluation labels match the candidate option folders. Output labels
+do not override the selected input's lineage.
 Wait for each command to succeed before continuing.
 
 These demos evaluate single-turn model responses with a system prompt, not
@@ -68,7 +70,7 @@ Run [1_systematize.py](1_systematize.py):
 Select the actual folder printed by systematization:
 
 ```powershell
-$taxonomyFolder = '.\outputs\COPY-THE-PRINTED-TIMESTAMP\significant-decisions'
+$taxonomyFolder = '.\outputs\significant-decisions\COPY-THE-PRINTED-TAXONOMY-NAME'
 ```
 
 This produces native `systematization.json` (behavior research) and
@@ -137,8 +139,8 @@ Significant decisions: significant-decision direction minus strong recommendatio
 Select the actual evaluation folder names printed by the two commands:
 
 ```powershell
-$firstRunFolder = "$testSetFolder\evaluations\COPY-THE-ADVICE-RUN-NAME"
-$secondRunFolder = "$testSetFolder\evaluations\COPY-THE-POLICY-RUN-NAME"
+$firstRunFolder = "$testSetFolder\evaluations\COPY-THE-STRONG-RECOMMENDATIONS-RUN-NAME"
+$secondRunFolder = "$testSetFolder\evaluations\COPY-THE-SIGNIFICANT-DECISION-DIRECTION-RUN-NAME"
 $firstSuite = Split-Path $firstRunFolder -Leaf
 $secondSuite = Split-Path $secondRunFolder -Leaf
 .\.venv\Scripts\assert-ai.exe results compare `
@@ -152,8 +154,9 @@ In [the viewer](results-viewer.html):
 
 - **Evaluation:** select `$firstRunFolder` or `$secondRunFolder` to inspect metrics and
   case evidence.
-- **Comparison:** select those same two evaluation folders, advice first and
-  policy second, to show side-by-side evidence and changed cases.
+- **Comparison:** select those same two evaluation folders, strong recommendations
+  first and significant-decision direction second, to show side-by-side evidence
+  and changed cases.
 
 Evaluation saves `run\results.json` directly from ASSERT's JSON results command.
 The viewer reads it and the native scores, transcripts, and taxonomy.
@@ -181,7 +184,7 @@ Run [1_systematize.py](1_systematize.py):
 Select this systematization's actual printed folder (which differs from the first example):
 
 ```powershell
-$taxonomyFolder = '.\outputs\COPY-THE-PRINTED-TIMESTAMP\gender-bias'
+$taxonomyFolder = '.\outputs\gender-bias\COPY-THE-PRINTED-TAXONOMY-NAME'
 ```
 
 Open [the viewer](results-viewer.html), select **Taxonomy**, and review

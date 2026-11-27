@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from datetime import datetime
 from importlib.metadata import PackageNotFoundError, version
 import json
 import os
@@ -134,26 +133,21 @@ def load_config(config_path: Path, **overrides: str) -> dict[str, Any]:
     return config
 
 
-def _timestamp() -> str:
-    return datetime.now().strftime("%Y%m%d-%H%M%S-%f")
-
-
-def output_path(value: str | Path) -> Path:
-    """Date undated destinations; a supplied timestamp groups the demo outputs."""
-    value = str(value)
-    if "${EVALGATE_DEMO_TIMESTAMP}" in value and not os.environ.get("EVALGATE_DEMO_TIMESTAMP", "").strip():
-        value = value.replace("${EVALGATE_DEMO_TIMESTAMP}", _timestamp())
-    destination = Path(resolve_env(value, "config.output_folder")).resolve()
-    if any(re.search(r"(?:^|[-_])\d{8}-\d{6}(?:-\d{3,6})?(?:$|[-_])", part) for part in destination.parts):
-        return destination
-    return destination.parent / _timestamp() / destination.name
-
-
-def child_output_path(source: Path, stage: str, name: Any) -> Path:
-    """Derive lineage from the selected input, never from a caller-supplied path."""
-    if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]*", name):
+def numbered_output_path(parent: Path, prefix: str, name: Any = None) -> Path:
+    """Choose one more than the highest existing sibling number, regardless of label."""
+    if name is not None and (
+        not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]*", name)
+    ):
         raise DemoError("output_name must use only letters, numbers, hyphens, or underscores and start with a letter or number")
-    return source / stage / f"{_timestamp()}-{name}"
+    parent = parent.resolve()
+    number = 1
+    if parent.exists():
+        for child in parent.iterdir():
+            match = re.fullmatch(rf"{re.escape(prefix)}-([0-9]+)(?:_.+)?", child.name)
+            if match:
+                number = max(number, int(match.group(1)) + 1)
+    label = f"_{name}" if name is not None else ""
+    return parent / f"{prefix}-{number:02d}{label}"
 
 
 def index_rows(

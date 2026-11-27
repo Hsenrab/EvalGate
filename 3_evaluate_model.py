@@ -15,7 +15,7 @@ import yaml
 from demo_support import (
     DemoError as EvaluationError,
     _assert_executable,
-    child_output_path,
+    numbered_output_path,
     index_rows,
     load_config,
     load_assert_config,
@@ -49,7 +49,7 @@ def load_evaluation_config(
     test_set_folder = paths["test_set_folder"]
     if not test_set_folder.is_dir():
         raise EvaluationError(f"Test-set folder does not exist: {test_set_folder}")
-    output_folder = child_output_path(test_set_folder, "evaluations", config.pop("output_name", None))
+    output_folder = numbered_output_path(test_set_folder / "evaluations", "eval", config.pop("output_name", None))
     prompt_path = paths["system_prompt_file"]
     if not prompt_path.is_file():
         raise EvaluationError(f"System prompt file does not exist: {prompt_path}")
@@ -182,7 +182,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Evaluate a model against saved ASSERT tests")
     parser.add_argument("--config", required=True, type=Path, help="Path to JSON config")
     parser.add_argument("--test-set-folder", type=Path, help="Saved test set overriding config (relative to current directory)")
-    parser.add_argument("--output-name", help="Label overriding config; output is dated beneath the selected test set")
+    parser.add_argument("--output-name", help="Optional label overriding config; output is numbered beneath the selected test set")
     args = parser.parse_args()
     try:
         output_folder, count = evaluate(

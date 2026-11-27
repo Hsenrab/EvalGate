@@ -10,7 +10,7 @@ from typing import Any, Callable
 
 import yaml
 
-from demo_support import DemoError, load_config, load_json, output_path, run_assert
+from demo_support import DemoError, load_config, load_json, numbered_output_path, resolve_env, run_assert
 
 
 def load_systematization_config(config_path: Path) -> tuple[dict[str, Any], Path]:
@@ -19,7 +19,9 @@ def load_systematization_config(config_path: Path) -> tuple[dict[str, Any], Path
     output_value = config.pop("output_folder", None)
     if not isinstance(output_value, str) or not output_value.strip():
         raise DemoError("output_folder must be a non-empty path")
-    output_folder = output_path(config_dir / output_value)
+    output_folder = numbered_output_path(
+        config_dir / resolve_env(output_value, "config.output_folder"), "taxonomy"
+    )
     behavior = config.get("behavior")
     if not isinstance(behavior, dict):
         raise DemoError("behavior must be an object")

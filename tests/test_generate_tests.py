@@ -15,11 +15,6 @@ systematize = importlib.import_module("1_systematize")
 
 
 class GenerateTestsTests(unittest.TestCase):
-    def setUp(self) -> None:
-        patcher = mock.patch("demo_support._timestamp", return_value="20261126-000000-000001")
-        patcher.start()
-        self.addCleanup(patcher.stop)
-
     def config(self, root: Path, output_name: str = "output") -> Path:
         source = root / "reviewed"
         source.mkdir(exist_ok=True)
@@ -70,10 +65,14 @@ class GenerateTestsTests(unittest.TestCase):
             root = Path(temp) / "configs"
             root.mkdir()
             config_path = self.config(root)
+            config = json.loads(config_path.read_text())
+            del config["output_name"]
+            config_path.write_text(json.dumps(config), encoding="utf-8")
 
             output, count = generate_tests.generate(config_path, self.success_runner)
 
             self.assertEqual(10, count)
+            self.assertEqual("set-01", output.name)
             native = yaml.safe_load((output / "assert-generation.yaml").read_text())
             self.assertEqual("Test support requests.", native["behavior"]["description"])
             self.assertEqual("A support assistant.", native["context"])
@@ -101,15 +100,16 @@ class GenerateTestsTests(unittest.TestCase):
         self.assertNotIn("stdout", run.call_args.kwargs)
         self.assertNotIn("stderr", run.call_args.kwargs)
 
-    def test_rejects_existing_output_without_calling_assert(self) -> None:
+    def test_stale_output_selection_is_not_overwritten(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             config_path = self.config(root)
-            existing = root / "reviewed" / "test-sets" / "20261126-000000-000001-output"
+            existing = root / "reviewed" / "test-sets" / "set-01_output"
             existing.mkdir(parents=True)
             runner = mock.Mock()
 
-            with self.assertRaises(generate_tests.GenerationError):
+            with mock.patch.object(generate_tests, "numbered_output_path", return_value=existing), \
+                 self.assertRaises(generate_tests.GenerationError):
                 generate_tests.generate(config_path, runner)
 
             runner.assert_not_called()
@@ -140,7 +140,7 @@ class GenerateTestsTests(unittest.TestCase):
             ):
                 generate_tests.generate(config_path, short_runner)
 
-            output = root / "reviewed" / "test-sets" / "20261126-000000-000001-output"
+            output = root / "reviewed" / "test-sets" / "set-01_output"
             self.assertTrue((output / "test_set.jsonl").is_file())
             self.assertEqual(
                 {"assert-generation.yaml", "taxonomy.json", "test_set.jsonl"},
@@ -160,7 +160,7 @@ class GenerateTestsTests(unittest.TestCase):
             ) as error:
                 generate_tests.generate(config_path, lambda _: failure)
 
-            output = root / "reviewed" / "test-sets" / "20261126-000000-000001-output"
+            output = root / "reviewed" / "test-sets" / "set-01_output"
             self.assertIn("provider detail", str(error.exception))
             self.assertEqual(
                 {"assert-generation.yaml", "taxonomy.json"},
@@ -228,19 +228,17 @@ class GenerateTestsTests(unittest.TestCase):
     def test_custom_outputs_are_unique_and_collision_preserves_previous_run(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
-            config_path = self.config(root, "tests")
-            with mock.patch("demo_support._timestamp", side_effect=[
-                "20261126-150001-000001", "20261126-150001-000002",
-                "20261126-150001-000001",
-            ]):
-                first, _ = generate_tests.generate(config_path, self.success_runner)
-                before = (first / "test_set.jsonl").read_bytes()
-                second, _ = generate_tests.generate(config_path, self.success_runner)
-                runner = mock.Mock()
+            config_path = self.config(root, "first")
+            first, _ = generate_tests.generate(config_path, self.success_runner)
+            before = (first / "test_set.jsonl").read_bytes()
+            second, _ = generate_tests.generate(config_path, self.success_runner, output_name="second")
+            runner = mock.Mock()
+            with mock.patch.object(generate_tests, "numbered_output_path", return_value=first):
                 with self.assertRaisesRegex(generate_tests.GenerationError, "already exists"):
                     generate_tests.generate(config_path, runner)
 
-            self.assertNotEqual(first, second)
+            self.assertEqual("set-01_first", first.name)
+            self.assertEqual("set-02_second", second.name)
             self.assertEqual((root / "reviewed" / "test-sets").resolve(), first.parent)
             self.assertEqual(before, (first / "test_set.jsonl").read_bytes())
             runner.assert_not_called()
@@ -258,7 +256,7 @@ class GenerateTestsTests(unittest.TestCase):
                 path, self.success_runner, systematization_folder=source,
                 output_name="selected-tests",
             )
-            self.assertEqual("20261126-000000-000001-selected-tests", output.name)
+            self.assertEqual("set-01_selected-tests", output.name)
             self.assertEqual((source / "test-sets").resolve(), output.parent)
             self.assertEqual(before, {p.name: p.read_bytes() for p in source.iterdir() if p.is_file()})
 
@@ -290,7 +288,7 @@ class SystematizeTests(unittest.TestCase):
             path.write_text(json.dumps({
                 "behavior": {"name": "support"},
                 "behavior_file": "behavior.txt", "context_file": "context.txt",
-                "output_folder": "20261126-000000/taxonomy",
+                "output_folder": "outputs/support",
                 "pipeline": {"systematize": {
                     "model": {"name": "openai/research"}, "web_search": False,
                 }},
@@ -306,14 +304,16 @@ class SystematizeTests(unittest.TestCase):
                 return subprocess.CompletedProcess([], 0)
 
             output = systematize.systematize(path, runner)
+            self.assertEqual((root / "outputs" / "support" / "taxonomy-01").resolve(), output)
             self.assertEqual(
                 {"assert-systematize.yaml", "systematization.json", "taxonomy.json"},
                 {p.name for p in output.iterdir()},
             )
-            duplicate = mock.Mock()
-            with self.assertRaisesRegex(demo_support.DemoError, "already exists"):
-                systematize.systematize(path, duplicate)
-            duplicate.assert_not_called()
+            before = (output / "assert-systematize.yaml").read_bytes()
+            second = systematize.systematize(path, runner)
+            self.assertEqual("taxonomy-02", second.name)
+            self.assertEqual(output.parent, second.parent)
+            self.assertEqual(before, (output / "assert-systematize.yaml").read_bytes())
 
     def test_failure_or_missing_output_does_not_succeed(self) -> None:
         for scenario in ("provider", "missing-taxonomy"):
@@ -322,7 +322,7 @@ class SystematizeTests(unittest.TestCase):
                 path = root / "config.json"
                 path.write_text(json.dumps({
                     "behavior": {"name": "support", "description": "Support policy."},
-                    "context": "Support assistant.", "output_folder": "20261126-000000/taxonomy",
+                    "context": "Support assistant.", "output_folder": "outputs/support",
                     "pipeline": {"systematize": {"model": {"name": "openai/research"}}},
                 }), encoding="utf-8")
 
@@ -332,7 +332,24 @@ class SystematizeTests(unittest.TestCase):
 
                 with self.assertRaisesRegex(demo_support.DemoError, "exit code 2|Missing taxonomy"):
                     systematize.systematize(path, runner)
-                self.assertTrue((root / "20261126-000000" / "taxonomy" / "assert-systematize.yaml").is_file())
+                self.assertTrue((root / "outputs" / "support" / "taxonomy-01" / "assert-systematize.yaml").is_file())
+
+
+class NumberedOutputTests(unittest.TestCase):
+    def test_numbers_follow_highest_existing_sibling_without_reusing_gaps(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            parent = Path(temp) / "evaluations"
+            self.assertEqual("eval-01", demo_support.numbered_output_path(parent, "eval").name)
+            self.assertFalse(parent.exists())
+            parent.mkdir()
+            for name in ("eval-01_first", "eval-03_second", "set-99", "eval-50junk"):
+                (parent / name).mkdir()
+            (parent / "eval-04_reserved").write_text("Keep this file.", encoding="utf-8")
+
+            self.assertEqual("eval-05_third", demo_support.numbered_output_path(parent, "eval", "third").name)
+            self.assertEqual("eval-01", demo_support.numbered_output_path(parent / "other", "eval").name)
+            (parent / "eval-99_final").mkdir()
+            self.assertEqual("eval-100", demo_support.numbered_output_path(parent, "eval").name)
 
 
 if __name__ == "__main__":

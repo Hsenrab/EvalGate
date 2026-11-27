@@ -1,6 +1,5 @@
 {
-  "systematization_folder": "../../../outputs/${EVALGATE_DEMO_TIMESTAMP}/gender-bias",
-  "output_name": "tests",
+  "systematization_folder": "${EVALGATE_SYSTEMATIZATION_FOLDER}",
   "pipeline": {
     "test_set": {
       "prompt": {

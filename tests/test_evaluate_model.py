@@ -13,14 +13,9 @@ evaluate_model = importlib.import_module("3_evaluate_model")
 
 
 class EvaluateModelTests(unittest.TestCase):
-    def setUp(self) -> None:
-        patcher = mock.patch("demo_support._timestamp", return_value="20261126-000000-000001")
-        patcher.start()
-        self.addCleanup(patcher.stop)
-
     def create_inputs(self, root: Path) -> tuple[Path, Path]:
-        taxonomy = root / "taxonomy"
-        source = taxonomy / "test-sets" / "20261126-000000-saved"
+        taxonomy = root / "taxonomy-01"
+        source = taxonomy / "test-sets" / "set-01"
         source.mkdir(parents=True)
         rows = [
             {"type": "prompt", "test_case_id": f"case-{i}", "seed": {"description": f"Request {i}"}}
@@ -42,7 +37,7 @@ class EvaluateModelTests(unittest.TestCase):
         config_path.write_text(json.dumps({
             "test_set_folder": str(source.relative_to(root)),
             "system_prompt_file": "prompt.txt",
-            "output_name": "run-01",
+            "output_name": "candidate",
             "candidate": {"model": {"name": "azure/gpt5_series/candidate", "max_tokens": 1000}},
             "inference": {"concurrency": 1},
         }), encoding="utf-8")
@@ -120,10 +115,11 @@ class EvaluateModelTests(unittest.TestCase):
     def test_existing_output_is_not_overwritten(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
             config, source = self.create_inputs(Path(temp))
-            destination = source / "evaluations" / "20261126-000000-000001-run-01"
+            destination = source / "evaluations" / "eval-01_candidate"
             destination.mkdir(parents=True)
             runner = mock.Mock()
-            with self.assertRaisesRegex(evaluate_model.EvaluationError, "already exists"):
+            with mock.patch.object(evaluate_model, "numbered_output_path", return_value=destination), \
+                 self.assertRaisesRegex(evaluate_model.EvaluationError, "already exists"):
                 evaluate_model.evaluate(config, runner, self.status_runner)
             runner.assert_not_called()
             self.assertEqual([], list(destination.iterdir()))
@@ -156,7 +152,7 @@ class EvaluateModelTests(unittest.TestCase):
                 )
                 with self.assertRaises(evaluate_model.EvaluationError):
                     evaluate_model.evaluate(config, runner, status_runner)
-                output = source / "evaluations" / "20261126-000000-000001-run-01"
+                output = source / "evaluations" / "eval-01_candidate"
                 self.assertTrue((output / "assert-evaluation.yaml").is_file())
                 self.assertFalse((output / "run" / "results.json").exists())
                 self.assertEqual(
@@ -175,7 +171,7 @@ class EvaluateModelTests(unittest.TestCase):
                 evaluate_model.evaluate(config, runner, self.status_runner)
             runner.assert_not_called()
 
-    def test_cli_overrides_keep_source_and_use_unique_dated_outputs(self) -> None:
+    def test_cli_overrides_keep_source_and_use_numbered_outputs(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             config, source = self.create_inputs(root)
@@ -183,24 +179,23 @@ class EvaluateModelTests(unittest.TestCase):
             raw["test_set_folder"] = "${MISSING_TEST_SELECTION}"
             config.write_text(json.dumps(raw), encoding="utf-8")
             before = self.tree_hash(source)
-            with mock.patch("demo_support._timestamp", side_effect=[
-                "20261126-150001-000001", "20261126-150001-000002", "20261126-150001-000001",
-            ]):
-                first, _ = evaluate_model.evaluate(
-                    config, self.successful_runner, self.status_runner,
-                    test_set_folder=source, output_name="evaluation",
-                )
-                first_hash = self.tree_hash(first)
-                second, _ = evaluate_model.evaluate(
-                    config, self.successful_runner, self.status_runner,
-                    test_set_folder=source, output_name="evaluation",
-                )
+            first, _ = evaluate_model.evaluate(
+                config, self.successful_runner, self.status_runner,
+                test_set_folder=source, output_name="evaluation",
+            )
+            first_hash = self.tree_hash(first)
+            second, _ = evaluate_model.evaluate(
+                config, self.successful_runner, self.status_runner,
+                test_set_folder=source, output_name="evaluation",
+            )
+            with mock.patch.object(evaluate_model, "numbered_output_path", return_value=first):
                 with self.assertRaisesRegex(evaluate_model.EvaluationError, "already exists"):
                     evaluate_model.evaluate(
                         config, self.successful_runner, self.status_runner,
                         test_set_folder=source, output_name="evaluation",
                     )
-            self.assertNotEqual(first, second)
+            self.assertEqual("eval-01_evaluation", first.name)
+            self.assertEqual("eval-02_evaluation", second.name)
             self.assertEqual((source / "evaluations").resolve(), first.parent)
             self.assertEqual(first.parent, second.parent)
             self.assertEqual(before, self.tree_hash(source))

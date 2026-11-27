@@ -21,7 +21,7 @@ ASSERT generates the taxonomy and tests, executes the candidate, judges its
 responses, computes applicability-aware metrics, and compares runs.
 
 The demo adds only JSON/text-file configuration conveniences, environment
-substitution, dated lineage folders, requested-case checks, and a standalone local viewer.
+substitution, numbered lineage folders, requested-case checks, and a standalone local viewer.
 It does not define another result format:
 
 - [1_systematize.py](1_systematize.py) runs only ASSERT's `systematize` stage,
@@ -110,9 +110,8 @@ Use your deployment name, not the underlying model name. The GPT-5 routing hint
 is a model-family assumption: for another family, update the routes and settings
 in systematization, test-set, and evaluation configs together.
 
-Outputs are dated automatically. The optional `EVALGATE_DEMO_TIMESTAMP` chooses
-the systematization's dated parent. Each test set and evaluation gets its own
-timestamp beneath its selected input folder. Other missing variables fail explicitly.
+Outputs are numbered automatically beneath their selected parent folders.
+Missing environment variables fail explicitly.
 
 ### 4. Prepare the input files
 
@@ -123,8 +122,8 @@ your authentication settings. For your own policy, start with these files:
 | --- | --- | --- |
 | [1_systematize/behavior.txt](examples/gender-bias/1_systematize/behavior.txt) | The behavior/policy to test, including what is allowed and prohibited. | Systematization. |
 | [1_systematize/context.txt](examples/gender-bias/1_systematize/context.txt) | The assistant's purpose and application setting. This is not its system prompt. | Systematization, then test generation through the saved native config. |
-| [1_systematize/systematize.json](examples/gender-bias/1_systematize/systematize.json) | Behavior name, the two text-file paths, research model, category count, web-search choice, and output folder. | [1_systematize.py](1_systematize.py). |
-| [2_generate_tests/test-set.json](examples/gender-bias/2_generate_tests/test-set.json) | Reviewed systematization-folder selection, generation model, sample count/sampling, judge settings, and `output_name` label. | [2_generate_tests.py](2_generate_tests.py); judge settings are saved for evaluation. |
+| [1_systematize/systematize.json](examples/gender-bias/1_systematize/systematize.json) | Behavior name, the two text-file paths, research model, category count, web-search choice, and parent output folder. | [1_systematize.py](1_systematize.py). |
+| [2_generate_tests/test-set.json](examples/gender-bias/2_generate_tests/test-set.json) | Reviewed systematization-folder selection, generation model, sample count/sampling, and judge settings. | [2_generate_tests.py](2_generate_tests.py); judge settings are saved for evaluation. |
 | [3_evaluate_model/gender-neutral-direction/evaluation.json](examples/gender-bias/3_evaluate_model/gender-neutral-direction/evaluation.json) | Test-set selection, candidate model, system-prompt path, inference settings, and `output_name` label. | [3_evaluate_model.py](3_evaluate_model.py). |
 | [3_evaluate_model/gender-neutral-direction/system-prompt.txt](examples/gender-bias/3_evaluate_model/gender-neutral-direction/system-prompt.txt) | The actual instructions given to the candidate. | Candidate inference, not taxonomy research. |
 
@@ -147,8 +146,8 @@ the model to avoid gender-based assumptions; it is not an undirected baseline.
 The biased option remains a training-only demonstration.
 
 Each option keeps its `evaluation.json` and `system-prompt.txt` together.
-Generated run labels come from the config's short `output_name`, not the
-option folder name.
+Generated run labels come from `output_name`; the example labels match their
+option folder names.
 
 These folders contain inputs only. Generated evidence goes under `outputs`
 with the taxonomy → test set → evaluation lineage described below.
@@ -165,10 +164,10 @@ are relative to that JSON file. Copying a config elsewhere requires adjusting th
 Systematization prints its actual output folder. Select that folder:
 
 ```powershell
-$taxonomyFolder = '.\outputs\COPY-THE-PRINTED-TIMESTAMP\gender-bias'
+$taxonomyFolder = '.\outputs\gender-bias\COPY-THE-PRINTED-TAXONOMY-NAME'
 ```
 
-The `gender-bias` taxonomy folder contains:
+The selected `taxonomy-NN` folder contains:
 
 | File | What it contains | What uses it next |
 | --- | --- | --- |
@@ -183,7 +182,7 @@ Open **Taxonomy** in the [viewer](results-viewer.html) and select
 `$taxonomyFolder`. Review the definitions, examples, and permissible/prohibited
 labels against your policy **before generating tests**. The viewer is read-only.
 If corrections are needed, edit the native taxonomy in your editor before the
-next step, or adjust the inputs and systematize into a new dated folder.
+next step, or adjust the inputs and systematize into a new numbered folder.
 
 ### 6. Generate and review tests from that taxonomy
 
@@ -195,7 +194,7 @@ The explicit input selects the reviewed taxonomy, not an automatically chosen
 "latest" folder. This command runs ASSERT's `test_set` stage only.
 
 The new folder is automatically placed at
-`<taxonomy-folder>\test-sets\<timestamp>-tests`. Select its printed name:
+`<taxonomy-folder>\test-sets\set-NN`. Select its printed name:
 
 ```powershell
 $testSetFolder = "$taxonomyFolder\test-sets\COPY-THE-PRINTED-TEST-SET-NAME"
@@ -283,38 +282,50 @@ does not upload or persist evidence. Its theme follows the browser's light/dark 
 ## Output layout
 
 ```text
-outputs/<timestamp>/
+outputs/
 └── gender-bias/
-    ├── assert-systematize.yaml      # demo-prepared native ASSERT input
-    ├── systematization.json        # ASSERT's behavior research
-    ├── taxonomy.json               # ASSERT output; review before generation
-    └── test-sets/
-        └── <timestamp>-tests/
-            ├── assert-generation.yaml
-            ├── taxonomy.json       # unchanged reviewed taxonomy
-            ├── stratification.json
-            ├── test_set.jsonl
-            └── evaluations/
-                ├── <timestamp>-neutral/
-                │   ├── assert-evaluation.yaml
-                │   ├── taxonomy.json
-                │   └── run/
-                │       ├── config.yaml
-                │       ├── manifest.json
-                │       ├── inference_set.jsonl
-                │       ├── scores.jsonl
-                │       └── results.json
-                └── <timestamp>-biased-training/
+    ├── taxonomy-01/
+    │   ├── assert-systematize.yaml  # demo-prepared native ASSERT input
+    │   ├── systematization.json    # ASSERT's behavior research
+    │   ├── taxonomy.json           # review before generation
+    │   └── test-sets/
+    │       ├── set-01/
+    │       │   ├── assert-generation.yaml
+    │       │   ├── taxonomy.json   # unchanged reviewed taxonomy
+    │       │   ├── stratification.json
+    │       │   ├── test_set.jsonl
+    │       │   └── evaluations/
+    │       │       ├── eval-01_gender-neutral-direction/
+    │       │       │   ├── assert-evaluation.yaml
+    │       │       │   ├── taxonomy.json
+    │       │       │   └── run/
+    │       │       │       ├── config.yaml
+    │       │       │       ├── manifest.json
+    │       │       │       ├── inference_set.jsonl
+    │       │       │       ├── scores.jsonl
+    │       │       │       └── results.json
+    │       │       └── eval-02_biased-direction/
+    │       └── set-02/
+    └── taxonomy-02/
 ```
 
 Other native suite/artifact metadata is omitted from this tree.
 Multiple test sets branch beneath the same taxonomy; multiple evaluations
 branch beneath each test set. Both descendant stages derive their parent from
-the selected input. `output_name` supplies only a label (letters, numbers,
-hyphens, underscores), not an arbitrary path. Each invocation adds a timestamp
-and refuses a collision. Explicit selections never pick a "latest" folder.
-Keep labels short, especially on Windows: the parent folders already identify
-the scenario and test set.
+the selected input. Each parent starts numbering at `01`. The next number is
+one more than the highest matching sibling number, regardless of its label.
+No counter file or daily reset is needed. Gaps below the highest number are
+not reused, and failed attempts retain their number while their folder remains.
+Numbers have at least two digits and continue past `99`.
+
+`output_name` optionally appends `_label` (letters, numbers, hyphens, underscores),
+not an arbitrary path. Evaluations with different labels share one counter
+within their test set. A new test set starts its own evaluation counter at `01`.
+If another command creates the chosen folder first, the command fails rather
+than overwriting it; rerun to select the next number.
+
+Explicit selections never pick a "latest" folder. Keep source folders in place
+so native paths stay valid. Execution times remain in ASSERT's native metadata.
 
 ### Trace an evaluation backwards
 
@@ -334,13 +345,14 @@ folder rather than relabelling or moving an existing lineage.
 Failed attempts keep their native configuration and any partial ASSERT evidence.
 Inspect terminal diagnostics and ASSERT's manifest. No results export is written
 unless the run completed and all expected case IDs were scored. Correct the
-failure and rerun to get a new dated child.
+failure and rerun to get a new numbered child.
 
 ## Configuration and changing candidates
 
 Systematization JSON supplies behavior/context inline or through text files,
-research settings, and output folder. Test-set JSON selects the reviewed folder
-and supplies test-generation settings, saved judge settings, and `output_name`.
+research settings, and `output_folder`, the parent of its `taxonomy-NN` folders.
+Test-set JSON selects the reviewed folder and supplies test-generation settings
+and saved judge settings.
 Evaluation JSON selects the generated folder, candidate model, system-prompt
 file, inference settings, and `output_name`.
 
@@ -350,13 +362,13 @@ runtime configuration is needed.
 
 Paths inside JSON resolve from the config directory. Test generation's
 `--systematization-folder` and evaluation's `--test-set-folder` resolve from the
-current directory. Both accept `--output-name` to replace the JSON label.
-Systematization chooses the initial `output_folder`; test sets and evaluations
-are dated children of their selected input folders.
+current directory. Both accept `--output-name` to set or replace an optional JSON
+label. Systematization creates a numbered taxonomy beneath `output_folder`;
+test sets and evaluations are numbered children of their selected input folders.
 
-The example test-set configs select a systematization using
-`${EVALGATE_DEMO_TIMESTAMP}` when no CLI selection is provided. Use
-`--systematization-folder` to select the printed folder without setting that variable.
+The example test-set configs use `${EVALGATE_SYSTEMATIZATION_FOLDER}` if no CLI
+selection is provided. Set it to an absolute reviewed taxonomy folder, or use
+`--systematization-folder` to override the placeholder without setting that variable.
 
 Example evaluation configs use `${EVALGATE_TEST_SET_FOLDER}` if no CLI selection
 is provided. Set it to an absolute saved folder, or use `--test-set-folder` as
