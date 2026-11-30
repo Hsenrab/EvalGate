@@ -171,6 +171,27 @@ class EvaluateModelTests(unittest.TestCase):
                 evaluate_model.evaluate(config, runner, self.status_runner)
             runner.assert_not_called()
 
+    def test_incompatible_prompts_are_rejected_before_provider_calls(self) -> None:
+        for seed in (
+            {"description": " \n\t"},
+            {"description": "Request", "system_prompt": "Per-case instructions"},
+        ):
+            with self.subTest(seed=seed), tempfile.TemporaryDirectory() as temp:
+                config, source = self.create_inputs(Path(temp))
+                path = source / "test_set.jsonl"
+                rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
+                rows[0]["seed"] = seed
+                content = "".join(json.dumps(row) + "\n" for row in rows)
+                path.write_text(content, encoding="utf-8")
+                runner = mock.Mock()
+                status_runner = mock.Mock()
+                with self.assertRaises(evaluate_model.EvaluationError):
+                    evaluate_model.evaluate(config, runner, status_runner)
+                runner.assert_not_called()
+                status_runner.assert_not_called()
+                self.assertFalse((source / "evaluations").exists())
+                self.assertEqual(content, path.read_text(encoding="utf-8"))
+
     def test_cli_overrides_keep_source_and_use_numbered_outputs(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)

@@ -168,7 +168,7 @@ def index_rows(
 
 
 def validate_test_set(path: Path, expected_count: int) -> list[dict[str, Any]]:
-    """A successful ASSERT process alone does not guarantee the requested case count."""
+    """Require the requested count and prompts compatible with fixed candidate instructions."""
     rows = read_jsonl(path, "test_set.jsonl")
     if len(rows) != expected_count:
         raise RunError(f"ASSERT generated {len(rows)}/{expected_count} complete test cases")
@@ -177,8 +177,17 @@ def validate_test_set(path: Path, expected_count: int) -> list[dict[str, Any]]:
         if row.get("type") != "prompt":
             raise RunError(f"Test case {index} is not a single-turn prompt")
         seed = row.get("seed")
-        if not isinstance(seed, dict) or not isinstance(seed.get("description"), str):
-            raise RunError(f"Test case {index} has no request description")
+        if (
+            not isinstance(seed, dict)
+            or not isinstance(seed.get("description"), str)
+            or not seed["description"].strip()
+        ):
+            raise RunError(f"Test case {index} requires a non-empty request description")
+        if str(seed.get("system_prompt") or "").strip():
+            raise RunError(
+                f"Test case {index} has a non-empty seed.system_prompt; clear it "
+                "before evaluating with a fixed candidate system prompt"
+            )
     return rows
 
 

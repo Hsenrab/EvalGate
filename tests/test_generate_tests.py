@@ -51,7 +51,7 @@ class GenerateTestsTests(unittest.TestCase):
             {
                 "type": "prompt",
                 "test_case_id": f"test_case_{index:06d}",
-                "seed": {"description": f"Request {index}"},
+                "seed": {"description": f"Request {index}", "system_prompt": ""},
             }
             for index in range(1, 11)
         ]
@@ -179,6 +179,29 @@ class GenerateTestsTests(unittest.TestCase):
                 {"assert-generation.yaml", "taxonomy.json", "test_set.jsonl"},
                 {p.name for p in output.iterdir()},
             )
+
+    def test_rejects_incompatible_generated_prompts_without_rewriting_them(self) -> None:
+        for seed, message in (
+            ({"description": ""}, "non-empty request description"),
+            ({"description": " \n\t"}, "non-empty request description"),
+            ({"description": "Request", "system_prompt": "Per-case instructions"}, "seed.system_prompt"),
+        ):
+            with self.subTest(seed=seed), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp)
+                config_path = self.config(root)
+                content = "".join(
+                    json.dumps({"type": "prompt", "test_case_id": f"case-{i}", "seed": seed}) + "\n"
+                    for i in range(10)
+                )
+
+                def runner(native_path: Path) -> subprocess.CompletedProcess[str]:
+                    (native_path.parent / "test_set.jsonl").write_text(content, encoding="utf-8")
+                    return subprocess.CompletedProcess([], 0)
+
+                with self.assertRaisesRegex(generate_tests.GenerationError, message):
+                    generate_tests.generate(config_path, runner)
+                saved = root / "reviewed" / "test-sets" / "set-01_output" / "test_set.jsonl"
+                self.assertEqual(content, saved.read_text(encoding="utf-8"))
 
     def test_child_failure_retains_native_config_and_diagnostics(self) -> None:
         with tempfile.TemporaryDirectory() as temp:

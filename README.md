@@ -240,8 +240,10 @@ That folder contains:
 
 ASSERT also retains its native suite/artifact bookkeeping. Use **Test prompts**
 in the [viewer](results-viewer.html) to select `$testSetFolder`. The wrapper checks
-the requested case count; a successful command or correct count does not approve
-test quality or coverage.
+the requested case count, non-empty user prompts, and absence of non-empty per-case
+`seed.system_prompt` instructions, which conflict with the fixed candidate system
+prompt. These checks also run before evaluation and never rewrite saved tests.
+A successful command does not approve test quality or coverage.
 
 ### 7. Evaluate twice
 
