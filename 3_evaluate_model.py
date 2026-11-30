@@ -12,8 +12,8 @@ from typing import Any, Callable
 
 import yaml
 
-from demo_support import (
-    DemoError as EvaluationError,
+from run_support import (
+    RunError as EvaluationError,
     _assert_executable,
     numbered_output_path,
     index_rows,

@@ -101,7 +101,7 @@ class EvaluateModelTests(unittest.TestCase):
             self.assertEqual((source / "taxonomy.json").read_bytes(), (output / "taxonomy.json").read_bytes())
 
     def test_evaluation_streams_and_native_status_captures_json(self) -> None:
-        with mock.patch("demo_support._assert_executable", return_value=Path("assert-ai")), \
+        with mock.patch("run_support._assert_executable", return_value=Path("assert-ai")), \
              mock.patch.object(evaluate_model, "_assert_executable", return_value=Path("assert-ai")), \
              mock.patch.object(evaluate_model.subprocess, "run") as run:
             evaluate_model.run_assert(Path("evaluation.yaml"))

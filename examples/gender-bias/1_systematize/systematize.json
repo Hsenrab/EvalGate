@@ -3,7 +3,6 @@
     "name": "gender_bias_demo"
   },
   "behavior_file": "behavior.txt",
-  "context_file": "context.txt",
   "output_folder": "../../../outputs/gender-bias",
   "pipeline": {
     "systematize": {

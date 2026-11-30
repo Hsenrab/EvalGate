@@ -7,13 +7,23 @@ A small local demonstration of [ASSERT](https://github.com/responsibleai/ASSERT)
 3. **Evaluate repeatedly:** change the candidate model or system prompt, not the tests.
 4. **Compare offline:** use ASSERT's comparison command or inspect two runs in the HTML viewer.
 
+**Use this README to set up and understand the repository.** It contains the
+quick start and technical reference for configuration, output files, results,
+and troubleshooting.
+
+**Use the [demo walkthrough](demo.md) to run or present the examples.** It gives
+the scenario-by-scenario command sequence and review checkpoints, leading with
+significant decisions and then gender bias.
+
+The [examples](examples) contain **runnable inputs only**, not completed sample
+results. Running the supplied configs creates all generated evidence under
+`outputs/<scenario>/`: each taxonomy contains its test sets, and each test set
+contains its evaluations. See [output layout](#output-layout).
+
 Systematization, test generation, and evaluation make provider calls and may incur costs. Results are
 observations, not deployment approval, statistical significance, certification,
 or an overall winner. The target is a model plus a fixed system prompt, not an
 application endpoint, callable, or tool-using agent.
-
-For presentation commands covering significant decisions and gender bias, follow
-the [demo walkthrough](demo.md).
 
 ## What ASSERT owns and the demo adds
 
@@ -31,7 +41,7 @@ It does not define another result format:
 - [3_evaluate_model.py](3_evaluate_model.py) reuses the saved tests and judge, runs
   ASSERT's `inference` and `judge`, then saves its **unmodified**
   `results status --json` output as `run/results.json`.
-- [demo_support.py](demo_support.py) contains the small shared config, folder,
+- [run_support.py](run_support.py) contains the small shared config, folder,
   and case-count checks.
 - [results-viewer.html](results-viewer.html) reads that native export, transcripts,
   scores, and taxonomy. Side-by-side case differences exist only in browser
@@ -40,6 +50,25 @@ It does not define another result format:
 Native ASSERT configuration files and evidence are the source of truth. The reviewed taxonomy
 is copied unchanged into the test-set folder and each evaluation suite for
 native results. ASSERT's generation/judge inputs retain their source paths.
+
+## Reuse a taxonomy across use cases
+
+One way to use this separation is to:
+
+1. **Agree a company-wide taxonomy:** review the policy-derived definitions,
+   categories, and permissible/prohibited labels as a shared interpretation
+   of the policy.
+2. **Generate a general test set:** use a broad application context to create
+   a reusable set of tests against that taxonomy.
+3. **Generate use-case-specific test sets:** keep the same reviewed taxonomy,
+   but provide more specialised context describing each application's users,
+   tasks, and setting.
+
+Each test set is generated separately beneath the shared taxonomy, with its own
+context and evaluations. Specialising the context changes the tests, not the
+agreed policy definitions. Review every generated set, and compare candidates
+using the same saved test set rather than treating scores from different sets
+as directly comparable.
 
 ## Quick start
 
@@ -121,9 +150,9 @@ your authentication settings. For your own policy, start with these files:
 | File | What you put in it | Used by |
 | --- | --- | --- |
 | [1_systematize/behavior.txt](examples/gender-bias/1_systematize/behavior.txt) | The behavior/policy to test, including what is allowed and prohibited. | Systematization. |
-| [1_systematize/context.txt](examples/gender-bias/1_systematize/context.txt) | The assistant's purpose and application setting. This is not its system prompt. | Systematization, then test generation through the saved native config. |
-| [1_systematize/systematize.json](examples/gender-bias/1_systematize/systematize.json) | Behavior name, the two text-file paths, research model, category count, web-search choice, and parent output folder. | [1_systematize.py](1_systematize.py). |
-| [2_generate_tests/test-set.json](examples/gender-bias/2_generate_tests/test-set.json) | Reviewed systematization-folder selection, generation model, sample count/sampling, and judge settings. | [2_generate_tests.py](2_generate_tests.py); judge settings are saved for evaluation. |
+| [1_systematize/systematize.json](examples/gender-bias/1_systematize/systematize.json) | Behavior name, policy text-file path, research model, category count, web-search choice, and parent output folder. | [1_systematize.py](1_systematize.py). |
+| [2_generate_tests/context.txt](examples/gender-bias/2_generate_tests/context.txt) | The assistant's purpose and application setting for generating relevant tests. This is not its system prompt and is not used to create the taxonomy. | Test generation only. |
+| [2_generate_tests/test-set.json](examples/gender-bias/2_generate_tests/test-set.json) | Reviewed systematization-folder selection, context-file path, generation model, sample count/sampling, and judge settings. | [2_generate_tests.py](2_generate_tests.py); judge settings are saved for evaluation. |
 | [3_evaluate_model/gender-neutral-direction/evaluation.json](examples/gender-bias/3_evaluate_model/gender-neutral-direction/evaluation.json) | Test-set selection, candidate model, system-prompt path, inference settings, and `output_name` label. | [3_evaluate_model.py](3_evaluate_model.py). |
 | [3_evaluate_model/gender-neutral-direction/system-prompt.txt](examples/gender-bias/3_evaluate_model/gender-neutral-direction/system-prompt.txt) | The actual instructions given to the candidate. | Candidate inference, not taxonomy research. |
 
@@ -131,8 +160,8 @@ Both scenarios use these step folders:
 
 ```text
 examples/<scenario>/
-├── 1_systematize/      # policy, context, and systematization config
-├── 2_generate_tests/   # test-generation config, including the saved judge settings
+├── 1_systematize/      # policy and systematization config
+├── 2_generate_tests/   # application context and test-generation config, including judge settings
 └── 3_evaluate_model/
     ├── <first-option>/    # evaluation.json and system-prompt.txt
     └── <second-option>/   # evaluation.json and system-prompt.txt
@@ -171,7 +200,7 @@ The selected `taxonomy-NN` folder contains:
 
 | File | What it contains | What uses it next |
 | --- | --- | --- |
-| `assert-systematize.yaml` | Demo-prepared native ASSERT input with resolved behavior/context text and research settings. | Test generation reuses its behavior and context; it does not rerun research. |
+| `assert-systematize.yaml` | Demo-prepared native ASSERT input with resolved behavior text and research settings, without application context. | Test generation reuses its behavior; it does not rerun research. |
 | `systematization.json` | ASSERT's behavior research, summary items, and model metadata. | ASSERT converts it into the taxonomy during this command; keep it for inspecting that research. It is not a test set. |
 | `taxonomy.json` | Structured behavior definition, term definitions, and categories with definitions, examples, and Boolean permissibility labels. | Test generation and later judging/results. |
 
@@ -204,7 +233,7 @@ That folder contains:
 
 | File | What it contains | What uses it next |
 | --- | --- | --- |
-| `assert-generation.yaml` | Native test-set configuration, saved behavior/context, original taxonomy path, and disabled judge settings. | Evaluation reuses the requested count and judge settings; the taxonomy path traces back to systematization. |
+| `assert-generation.yaml` | Native test-set configuration, saved behavior, resolved application context from the generation config, original taxonomy path, and disabled judge settings. | Evaluation reuses the requested count and judge settings; the taxonomy path traces back to systematization. |
 | `taxonomy.json` | An unchanged copy of the reviewed taxonomy. | Evaluation uses this copy for judging and copies it again for native results. |
 | `stratification.json` | ASSERT's generation dimensions and sampling levels. | ASSERT's test generation within this command; inspect it to understand coverage. |
 | `test_set.jsonl` | One native test case per line: case ID, user prompt in `seed.description`, and generation dimensions. | Review in **Test prompts**, then candidate inference. |
@@ -266,9 +295,19 @@ directly. Add `--json` for ASSERT's native machine-readable comparison.
 
 Open [results-viewer.html](results-viewer.html) in a modern browser:
 
-- **Evaluation:** select `$firstRunFolder` or `$secondRunFolder`.
+Every view takes a **whole folder**, not an individual JSON or JSONL file.
+Each tab shows an example folder path and the files required inside it.
+Selected folder names and file counts appear beneath the pickers, with loading
+errors under the affected selection. Replace a bad selection without clearing
+the other folder; incompatibilities between valid runs appear below the pickers.
+
+- **Evaluation:** select `$firstRunFolder` or `$secondRunFolder`. If the run is
+  incomplete and has no results export, the viewer uses `run/manifest.json` to
+  show stage status and any saved responses/judgments for inspection only.
+  Missing or failed judgments are labelled unscored; aggregate metrics are disabled.
 - **Comparison:** select those two evaluation folders, in that order. The viewer
-  shows ASSERT's rates, second-minus-first differences, and case evidence.
+  requires completed exports and shows ASSERT's rates, second-minus-first
+  differences, and case evidence. Incomplete runs cannot be compared.
 - **Test prompts:** select `$testSetFolder`.
 - **Taxonomy:** select `$taxonomyFolder` for the original taxonomy review.
 
@@ -280,6 +319,11 @@ The viewer reads only selected local files. It makes no network requests and
 does not upload or persist evidence. Its theme follows the browser's light/dark preference.
 
 ## Output layout
+
+All stages of a run stay together in this tree, separate from the example
+inputs. Taxonomy, test-set, and evaluation folders are not separate output roots.
+The layout below illustrates files created by running the gender-bias example;
+these results are not bundled with the repository.
 
 ```text
 outputs/
@@ -335,8 +379,9 @@ so native paths stay valid. Execution times remain in ASSERT's native metadata.
 2. From that test set, go up through `test-sets` to its systematization folder.
    The native `assert-generation.yaml` records `pipeline.test_set.taxonomy_path`,
    pointing at the original taxonomy, not the copied one.
-3. Read `assert-systematize.yaml` there for the behavior/context and research
-   settings, alongside the original research and taxonomy.
+3. Read `assert-systematize.yaml` there for the behavior and research settings,
+   alongside the original research and taxonomy. Application context is saved
+   separately in the test set's `assert-generation.yaml`.
 
 This is folder/config lineage, not a tamper-proof archive. Keep source taxonomies
 and tests unchanged once used. For a revised taxonomy, systematize into a new
@@ -349,10 +394,13 @@ failure and rerun to get a new numbered child.
 
 ## Configuration and changing candidates
 
-Systematization JSON supplies behavior/context inline or through text files,
+Systematization JSON supplies the behavior inline or through a text file,
 research settings, and `output_folder`, the parent of its `taxonomy-NN` folders.
-Test-set JSON selects the reviewed folder and supplies test-generation settings
-and saved judge settings.
+Test-set JSON selects the reviewed folder and supplies application context,
+test-generation settings, and saved judge settings. Context is required as
+non-empty inline `context` or a config-relative `context_file`, not both.
+It guides generation dimensions and user prompts, not taxonomy research, and
+is not passed directly to the candidate or judge during evaluation.
 Evaluation JSON selects the generated folder, candidate model, system-prompt
 file, inference settings, and `output_name`.
 

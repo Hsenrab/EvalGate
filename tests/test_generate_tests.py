@@ -8,7 +8,7 @@ from unittest import mock
 
 import yaml
 
-import demo_support
+import run_support
 
 generate_tests = importlib.import_module("2_generate_tests")
 systematize = importlib.import_module("1_systematize")
@@ -20,11 +20,12 @@ class GenerateTestsTests(unittest.TestCase):
         source.mkdir(exist_ok=True)
         (source / "assert-systematize.yaml").write_text(yaml.safe_dump({
             "behavior": {"name": "support_scope", "description": "Test support requests."},
-            "context": "A support assistant.",
         }), encoding="utf-8")
         (source / "taxonomy.json").write_text('{"reviewed": true}\n', encoding="utf-8")
+        (root / "context.txt").write_text("A support assistant.", encoding="utf-8")
         config = {
             "systematization_folder": "reviewed",
+            "context_file": "context.txt",
             "output_name": output_name,
             "pipeline": {
                 "test_set": {
@@ -92,13 +93,45 @@ class GenerateTestsTests(unittest.TestCase):
             )
 
     def test_native_generation_does_not_capture_progress(self) -> None:
-        with mock.patch.object(demo_support, "_assert_executable", return_value=Path("assert-ai")), \
+        with mock.patch.object(run_support, "_assert_executable", return_value=Path("assert-ai")), \
              mock.patch.object(generate_tests.subprocess, "run") as run:
             generate_tests.run_assert(Path("generation.yaml"))
 
         self.assertNotIn("capture_output", run.call_args.kwargs)
         self.assertNotIn("stdout", run.call_args.kwargs)
         self.assertNotIn("stderr", run.call_args.kwargs)
+
+    def test_generation_accepts_inline_context(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            path = self.config(Path(temp))
+            config = json.loads(path.read_text())
+            del config["context_file"]
+            config["context"] = "A different application."
+            path.write_text(json.dumps(config), encoding="utf-8")
+            output, _ = generate_tests.generate(path, self.success_runner)
+            native = yaml.safe_load((output / "assert-generation.yaml").read_text())
+            self.assertEqual("A different application.", native["context"])
+
+    def test_invalid_generation_context_rejected_before_calls(self) -> None:
+        for scenario in ("missing", "blank", "missing-file", "conflict"):
+            with self.subTest(scenario=scenario), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp)
+                path = self.config(root)
+                config = json.loads(path.read_text())
+                if scenario == "missing":
+                    del config["context_file"]
+                elif scenario == "blank":
+                    (root / "context.txt").write_text(" \n", encoding="utf-8")
+                elif scenario == "missing-file":
+                    (root / "context.txt").unlink()
+                else:
+                    config["context"] = "Conflicting context."
+                path.write_text(json.dumps(config), encoding="utf-8")
+                runner = mock.Mock()
+                with self.assertRaisesRegex(generate_tests.GenerationError, "context"):
+                    generate_tests.generate(path, runner)
+                runner.assert_not_called()
+                self.assertFalse((root / "reviewed" / "test-sets").exists())
 
     def test_stale_output_selection_is_not_overwritten(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
@@ -283,11 +316,10 @@ class SystematizeTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             (root / "behavior.txt").write_text("Support policy.", encoding="utf-8")
-            (root / "context.txt").write_text("Support assistant.", encoding="utf-8")
             path = root / "systematize.json"
             path.write_text(json.dumps({
                 "behavior": {"name": "support"},
-                "behavior_file": "behavior.txt", "context_file": "context.txt",
+                "behavior_file": "behavior.txt",
                 "output_folder": "outputs/support",
                 "pipeline": {"systematize": {
                     "model": {"name": "openai/research"}, "web_search": False,
@@ -298,7 +330,7 @@ class SystematizeTests(unittest.TestCase):
                 native = yaml.safe_load(native_path.read_text())
                 self.assertEqual({"systematize"}, set(native["pipeline"]))
                 self.assertEqual("Support policy.", native["behavior"]["description"])
-                self.assertEqual("Support assistant.", native["context"])
+                self.assertNotIn("context", native)
                 for name in ("systematization.json", "taxonomy.json"):
                     (native_path.parent / name).write_text("{}", encoding="utf-8")
                 return subprocess.CompletedProcess([], 0)
@@ -322,7 +354,7 @@ class SystematizeTests(unittest.TestCase):
                 path = root / "config.json"
                 path.write_text(json.dumps({
                     "behavior": {"name": "support", "description": "Support policy."},
-                    "context": "Support assistant.", "output_folder": "outputs/support",
+                    "output_folder": "outputs/support",
                     "pipeline": {"systematize": {"model": {"name": "openai/research"}}},
                 }), encoding="utf-8")
 
@@ -330,26 +362,41 @@ class SystematizeTests(unittest.TestCase):
                     (native_path.parent / "systematization.json").write_text("{}", encoding="utf-8")
                     return subprocess.CompletedProcess([], 2 if scenario == "provider" else 0, stderr="provider detail")
 
-                with self.assertRaisesRegex(demo_support.DemoError, "exit code 2|Missing taxonomy"):
+                with self.assertRaisesRegex(run_support.RunError, "exit code 2|Missing taxonomy"):
                     systematize.systematize(path, runner)
                 self.assertTrue((root / "outputs" / "support" / "taxonomy-01" / "assert-systematize.yaml").is_file())
+
+    def test_systematization_rejects_context(self) -> None:
+        for key in ("context", "context_file"):
+            with self.subTest(key=key), tempfile.TemporaryDirectory() as temp:
+                path = Path(temp) / "config.json"
+                path.write_text(json.dumps({
+                    "behavior": {"name": "support", "description": "Support policy."},
+                    key: "Application context",
+                    "output_folder": "outputs/support",
+                    "pipeline": {"systematize": {"model": {"name": "openai/research"}}},
+                }), encoding="utf-8")
+                runner = mock.Mock()
+                with self.assertRaisesRegex(run_support.RunError, f"Unsupported config field.*{key}"):
+                    systematize.systematize(path, runner)
+                runner.assert_not_called()
 
 
 class NumberedOutputTests(unittest.TestCase):
     def test_numbers_follow_highest_existing_sibling_without_reusing_gaps(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
             parent = Path(temp) / "evaluations"
-            self.assertEqual("eval-01", demo_support.numbered_output_path(parent, "eval").name)
+            self.assertEqual("eval-01", run_support.numbered_output_path(parent, "eval").name)
             self.assertFalse(parent.exists())
             parent.mkdir()
             for name in ("eval-01_first", "eval-03_second", "set-99", "eval-50junk"):
                 (parent / name).mkdir()
             (parent / "eval-04_reserved").write_text("Keep this file.", encoding="utf-8")
 
-            self.assertEqual("eval-05_third", demo_support.numbered_output_path(parent, "eval", "third").name)
-            self.assertEqual("eval-01", demo_support.numbered_output_path(parent / "other", "eval").name)
+            self.assertEqual("eval-05_third", run_support.numbered_output_path(parent, "eval", "third").name)
+            self.assertEqual("eval-01", run_support.numbered_output_path(parent / "other", "eval").name)
             (parent / "eval-99_final").mkdir()
-            self.assertEqual("eval-100", demo_support.numbered_output_path(parent, "eval").name)
+            self.assertEqual("eval-100", run_support.numbered_output_path(parent, "eval").name)
 
 
 if __name__ == "__main__":

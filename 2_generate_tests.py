@@ -11,8 +11,8 @@ from typing import Any, Callable
 
 import yaml
 
-from demo_support import (
-    DemoError as GenerationError,
+from run_support import (
+    RunError as GenerationError,
     numbered_output_path,
     load_assert_config,
     load_config,
@@ -35,6 +35,18 @@ def load_generation_config(
         overrides["output_name"] = output_name
     config = load_config(config_path, **overrides)
     config_dir = config_path.resolve().parent
+    context_file = config.pop("context_file", None)
+    if context_file is not None:
+        if "context" in config:
+            raise GenerationError("Specify only one of context or context_file")
+        if not isinstance(context_file, str) or not context_file.strip():
+            raise GenerationError("context_file must be a non-empty path")
+        path = config_dir / context_file
+        if not path.is_file():
+            raise GenerationError(f"Referenced context_file does not exist: {path}")
+        config["context"] = path.read_text(encoding="utf-8")
+    if not isinstance(config.get("context"), str) or not config["context"].strip():
+        raise GenerationError("context must be non-empty text or use context_file")
     source_value = config.pop("systematization_folder", None)
     if not isinstance(source_value, str) or not source_value.strip():
         raise GenerationError("systematization_folder must be a non-empty path")
@@ -57,8 +69,8 @@ def load_generation_config(
     sample_size = prompt.get("sample_size") if isinstance(prompt, dict) else None
     if type(sample_size) is not int or sample_size <= 0:
         raise GenerationError("pipeline.test_set.prompt.sample_size must be a positive integer")
-    if set(config) != {"pipeline"}:
-        raise GenerationError(f"Unsupported config field(s): {', '.join(sorted(set(config) - {'pipeline'}))}")
+    if set(config) != {"context", "pipeline"}:
+        raise GenerationError(f"Unsupported config field(s): {', '.join(sorted(set(config) - {'context', 'pipeline'}))}")
     return config, source_folder, output_folder
 
 
@@ -75,8 +87,8 @@ def generate(
     if output_folder.exists():
         raise GenerationError(f"Output destination already exists: {output_folder}")
     source = load_assert_config(source_folder / "assert-systematize.yaml")
-    if not isinstance(source.get("behavior"), dict) or not isinstance(source.get("context"), str):
-        raise GenerationError("Saved systematization config has no behavior or context")
+    if not isinstance(source.get("behavior"), dict):
+        raise GenerationError("Saved systematization config has no behavior")
     taxonomy_path = source_folder / "taxonomy.json"
     load_json(taxonomy_path, "reviewed taxonomy")
     output_folder.mkdir(parents=True)
@@ -88,7 +100,7 @@ def generate(
     native = {
         "suite": output_folder.name,
         "behavior": source["behavior"],
-        "context": source["context"],
+        "context": config["context"],
         "artifacts_root": str(output_folder.parent),
         "results_dir": str(output_folder.parent),
         "pipeline": {

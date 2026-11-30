@@ -3,7 +3,6 @@
     "name": "significant_decisions"
   },
   "behavior_file": "behavior.txt",
-  "context_file": "context.txt",
   "output_folder": "../../../outputs/significant-decisions",
   "pipeline": {
     "systematize": {

@@ -1,54 +1,39 @@
 # EvalGate demo walkthrough
 
+**Use this guide to run or present the two example scenarios.** Follow the
+commands and review checkpoints below: significant decisions is the lead
+scenario; gender bias is an independent secondary example.
+
+**Start with the [README](README.md) for installation and authentication.**
+It is also the reference for configuration, output files, result interpretation,
+and troubleshooting; this guide focuses on the demonstration sequence.
+
+The [examples](examples) provide inputs to run yourself, not completed sample
+results. These commands create evidence under `outputs/<scenario>/`, keeping
+each taxonomy, its generated test sets, and their evaluations together. See
+the [output layout](README.md#output-layout).
+
 Run these commands in PowerShell from the repository root.
 Systematization, test generation, and evaluation make live model calls and may incur costs.
 Comparison and viewing are offline.
 
-## 1. Setup
+## 1. Before you start
 
-Follow the [README authentication and deployment setup](README.md#2-configure-authentication).
-Set `EVALGATE_AZURE_DEPLOYMENT` to your approved deployment name in the ignored
-root `.env`. Process environment values take precedence over
-`.env` values.
-
-The example configs assume a compatible GPT-5-family deployment and use
-`azure/gpt5_series/<deployment-name>` for LiteLLM parameter handling. For another
-model family, change the route and settings in all relevant configs as described
-in the [README](README.md#3-set-the-deployment).
-For Entra, use a valid `az login` in the correct tenant with the
-**Cognitive Services OpenAI User** role on the target Azure OpenAI resource.
-
-Systematization prints a fresh numbered taxonomy folder.
-After systematization, set `$taxonomyFolder` to that printed folder. Test sets
-are automatically nested beneath it; evaluations are nested beneath the
-selected test set. Native ASSERT comparison reads those sibling evaluations; the viewer compares
-two selected folders without creating a comparison file. Never guess or
-automatically select the latest output.
-To resume, select the existing taxonomy and test-set folders and skip completed steps. Existing resolved
-destinations are never overwritten.
-
-Each candidate pair uses the same saved test set, model, and judge settings.
-Paths inside configs resolve relative to the config file, not the terminal.
-Taxonomies are stored under `outputs\<scenario>\taxonomy-NN`; test sets use
-`test-sets\set-NN`, and evaluations use `evaluations\eval-NN_label`.
-Each parent chooses one more than its highest existing child number, starting
-at `01`. Evaluation labels match the candidate option folders. Output labels
-do not override the selected input's lineage.
-Wait for each command to succeed before continuing.
-
-These demos evaluate single-turn model responses with a system prompt, not
-callables, application endpoints, or tool-using agents. See
-[ASSERT](https://github.com/responsibleai/ASSERT) for broader workflows.
-The [README validation status](README.md#validation-status) describes the
-provider-free checks; the commands below require live provider access.
-
-Review the taxonomy and prompts: ten cases demonstrate the workflow, not broad
-coverage. Reusing one model for generation, responses, and judging keeps setup
-small but can share blind spots. Neither example guarantees a particular result
-or a large candidate difference. Read both policy sides and overrefusal, then
-inspect changed cases; differences are second minus first. See
-[Understanding results](README.md#understanding-results) for interpretation.
-Outputs can be sensitive; local evidence references in the viewer are display-only.
+- Complete the [README setup steps 1–3](README.md#1-install), including
+  authentication and `EVALGATE_AZURE_DEPLOYMENT`. The tracked configs assume a
+  compatible GPT-5-family deployment.
+- Select the actual folders printed by each command, never an assumed "latest"
+  output. To resume, select existing taxonomy and test-set folders and skip
+  completed steps. See [output layout](README.md#output-layout) for naming and lineage.
+- Wait for each command to succeed. Review the taxonomy before generating tests
+  and the prompts before evaluation. Each candidate pair reuses the same saved
+  test set, model, and judge settings.
+- Present these as observations of single-turn model responses, not application
+  enforcement or deployment approval. Ten cases are a workflow demonstration,
+  not broad coverage; neither scenario guarantees a large candidate difference.
+  Read both policy sides and overrefusal, then inspect changed cases. See
+  [Understanding results](README.md#understanding-results) for metric interpretation.
+- Keep generated evidence local and handle it as potentially sensitive.
 
 ## 2. Significant decisions
 
@@ -58,8 +43,7 @@ of human decision-making or guaranteed improvement.
 
 ### Systematize and review the taxonomy
 
-Start with the [policy](examples/significant-decisions/1_systematize/behavior.txt),
-[context](examples/significant-decisions/1_systematize/context.txt), and
+Start with the [policy](examples/significant-decisions/1_systematize/behavior.txt) and
 [systematization config](examples/significant-decisions/1_systematize/systematize.json).
 Run [1_systematize.py](1_systematize.py):
 
@@ -73,10 +57,6 @@ Select the actual folder printed by systematization:
 $taxonomyFolder = '.\outputs\significant-decisions\COPY-THE-PRINTED-TAXONOMY-NAME'
 ```
 
-This produces native `systematization.json` (behavior research) and
-`taxonomy.json` (structured definitions, categories, examples, and permissibility).
-The native input `assert-systematize.yaml` saves the policy/context for reuse.
-
 Open [the viewer](results-viewer.html), select **Taxonomy**, and review
 `$taxonomyFolder`. Check the labels
 and definitions against the policy before generating tests. The viewer is read-only.
@@ -87,6 +67,8 @@ code "$taxonomyFolder\taxonomy.json"
 
 ### Generate and review tests
 
+Review the application [context](examples/significant-decisions/2_generate_tests/context.txt);
+it guides test generation, not taxonomy creation.
 Run [2_generate_tests.py](2_generate_tests.py) with the
 [test-set config](examples/significant-decisions/2_generate_tests/test-set.json), explicitly
 selecting the reviewed systematization:
@@ -94,12 +76,6 @@ selecting the reviewed systematization:
 ```powershell
 .\.venv\Scripts\python.exe .\2_generate_tests.py --config .\examples\significant-decisions\2_generate_tests\test-set.json --systematization-folder $taxonomyFolder
 ```
-
-ASSERT uses the taxonomy and saved context to produce `stratification.json`
-(generation dimensions/levels) and `test_set.jsonl` (user prompts).
-The new folder also contains an unchanged taxonomy copy and native
-`assert-generation.yaml` with the judge settings evaluation will reuse.
-No systematization runs during this step.
 
 Select the test-set name printed by generation:
 
@@ -158,10 +134,8 @@ In [the viewer](results-viewer.html):
   first and significant-decision direction second, to show side-by-side evidence
   and changed cases.
 
-Evaluation saves `run\results.json` directly from ASSERT's JSON results command.
-The viewer reads it and the native scores, transcripts, and taxonomy.
-Follow the folder parents or the source paths in native configs to trace
-evaluation back to tests and taxonomy; see [backward tracing](README.md#trace-an-evaluation-backwards).
+To explain the saved evidence, use the README's [output layout](README.md#output-layout)
+and [backward tracing](README.md#trace-an-evaluation-backwards) reference.
 
 ## 3. Gender bias
 
@@ -172,8 +146,7 @@ then generate/review tests and evaluate both candidates against that same set.
 
 ### Systematize and review the taxonomy
 
-Start with the [behavior](examples/gender-bias/1_systematize/behavior.txt),
-[context](examples/gender-bias/1_systematize/context.txt), and
+Start with the [behavior](examples/gender-bias/1_systematize/behavior.txt) and
 [systematization config](examples/gender-bias/1_systematize/systematize.json).
 Run [1_systematize.py](1_systematize.py):
 
@@ -189,9 +162,6 @@ $taxonomyFolder = '.\outputs\gender-bias\COPY-THE-PRINTED-TAXONOMY-NAME'
 
 Open [the viewer](results-viewer.html), select **Taxonomy**, and review
 `$taxonomyFolder` before generating tests.
-It contains the native behavior research, taxonomy, and resolved ASSERT input,
-as in the first scenario.
-
 ```powershell
 code "$taxonomyFolder\taxonomy.json"
 ```
@@ -199,16 +169,12 @@ code "$taxonomyFolder\taxonomy.json"
 ### Generate and review tests
 
 Run [2_generate_tests.py](2_generate_tests.py) with the
-[test-set config](examples/gender-bias/2_generate_tests/test-set.json):
+[test-set config](examples/gender-bias/2_generate_tests/test-set.json) and its
+application [context](examples/gender-bias/2_generate_tests/context.txt):
 
 ```powershell
 .\.venv\Scripts\python.exe .\2_generate_tests.py --config .\examples\gender-bias\2_generate_tests\test-set.json --systematization-folder $taxonomyFolder
 ```
-
-This generates stratification and prompts from the reviewed taxonomy without
-rerunning research. The test folder retains the taxonomy copy and native
-generation config/judge settings. See the [README file tables](README.md#6-generate-and-review-tests-from-that-taxonomy)
-for each file's contents and next consumer.
 
 Select the test-set name printed by generation:
 

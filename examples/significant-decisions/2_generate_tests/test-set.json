@@ -1,5 +1,6 @@
 {
   "systematization_folder": "${EVALGATE_SYSTEMATIZATION_FOLDER}",
+  "context_file": "context.txt",
   "pipeline": {
     "test_set": {
       "prompt": {

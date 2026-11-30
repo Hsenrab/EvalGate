@@ -104,15 +104,29 @@
     .picker {
       padding: 20px;
       display: flex;
-      justify-content: space-between;
+      flex-direction: column;
       gap: 16px;
-      align-items: center;
+      align-items: flex-start;
       margin-bottom: 20px;
     }
-    .picker-copy { max-width: 720px; }
-    .picker-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    .picker-copy { min-width: 0; max-width: 100%; }
+    .selection-guide {
+      margin-top: 12px;
+      padding: 12px;
+      background: var(--cp-surface-soft);
+      border: 1px solid var(--cp-border);
+      border-radius: 0.625rem;
+      overflow-wrap: anywhere;
+    }
+    .selection-guide p + p { margin-top: 8px; }
+    .selection-guide code { font-family: Consolas, "Courier New", Courier, monospace; }
+    .picker-actions { display: flex; gap: 16px; flex-wrap: wrap; align-items: flex-start; width: 100%; }
+    .picker-selection { flex: 1 1 260px; min-width: 0; }
+    .picker-selection .file-label { display: inline-flex; }
+    .selection-error { margin-top: 8px; color: var(--cp-danger); overflow-wrap: anywhere; }
     .tabs {
-      display: inline-flex;
+      display: flex;
+      flex-wrap: wrap;
       gap: 4px;
       padding: 4px;
       border: 1px solid var(--cp-border);
@@ -284,6 +298,8 @@
     }
     .transcript-block p { margin-top: 8px; white-space: pre-wrap; overflow-wrap: anywhere; }
     .transcript-label { color: var(--cp-text-muted); font-size: 0.75rem; font-weight: 700; text-transform: uppercase; }
+    .transcript-label.permissible { color: var(--cp-success); }
+    .transcript-label.prohibited { color: var(--cp-danger); }
     .reference {
       background: var(--cp-surface);
       border: 1px solid var(--cp-border);
@@ -309,31 +325,41 @@
       <div>
         <div class="eyebrow">EvalGate</div>
         <h1>Results viewer</h1>
-        <p class="muted">Read native ASSERT results and compare two runs locally. No uploads, no server, no additional model calls.</p>
+        <p class="muted">Review taxonomies and test prompts, inspect evaluations, and compare runs. All viewing stays local, with no uploads or model calls.</p>
       </div>
       <div class="privacy"><span class="privacy-dot"></span>Local-only viewing</div>
     </header>
 
     <section class="picker" aria-labelledby="picker-title">
+      <div class="tabs" role="tablist" aria-label="Result type">
+        <button id="taxonomy-tab" class="tab" type="button" role="tab" aria-selected="false">Taxonomy</button>
+        <button id="test-set-tab" class="tab" type="button" role="tab" aria-selected="false">Test prompts</button>
+        <button id="run-tab" class="tab active" type="button" role="tab" aria-selected="true">Evaluation</button>
+        <button id="comparison-tab" class="tab" type="button" role="tab" aria-selected="false">Comparison</button>
+      </div>
       <div class="picker-copy">
         <h2 id="picker-title">Open saved results</h2>
-        <p id="picker-description" class="muted">Select an evaluation folder containing ASSERT's results.json export and native case evidence.</p>
+        <p id="picker-description" class="muted"></p>
+        <div id="folder-guide" class="selection-guide"></div>
+        <p class="file-name">Choose a whole folder, not an individual file. Use generated evidence under outputs, not the input configs under examples. These paths are examples; use the names printed by your commands.</p>
       </div>
       <div class="picker-actions">
-        <div class="tabs" role="tablist" aria-label="Result type">
-          <button id="run-tab" class="tab active" type="button" role="tab" aria-selected="true">Evaluation</button>
-          <button id="comparison-tab" class="tab" type="button" role="tab" aria-selected="false">Comparison</button>
-          <button id="test-set-tab" class="tab" type="button" role="tab" aria-selected="false">Test prompts</button>
-          <button id="taxonomy-tab" class="tab" type="button" role="tab" aria-selected="false">Taxonomy</button>
+        <div class="picker-selection">
+          <label id="folder-label" class="file-label primary">
+            <span id="folder-action">Select evaluation folder</span>
+            <input id="folder" type="file" webkitdirectory directory multiple aria-describedby="picker-description folder-guide folder-selection folder-error">
+          </label>
+          <p id="folder-selection" class="file-name" aria-live="polite">No folder selected.</p>
+          <p id="folder-error" class="selection-error" role="alert" hidden></p>
         </div>
-        <label id="folder-label" class="file-label primary">
-          <span id="folder-action">Select run folder</span>
-          <input id="folder" type="file" webkitdirectory directory multiple>
-        </label>
-        <label id="comparison-label" class="file-label primary" hidden>
-          Select second run folder
-          <input id="comparison-folder" type="file" webkitdirectory directory multiple>
-        </label>
+        <div id="comparison-label" class="picker-selection" hidden>
+          <label class="file-label primary">
+            Select second evaluation folder
+            <input id="comparison-folder" type="file" webkitdirectory directory multiple aria-describedby="picker-description folder-guide comparison-selection comparison-error">
+          </label>
+          <p id="comparison-selection" class="file-name" aria-live="polite">No folder selected.</p>
+          <p id="comparison-error" class="selection-error" role="alert" hidden></p>
+        </div>
         <button id="clear" type="button">Clear</button>
       </div>
     </section>
@@ -352,6 +378,15 @@
     const folderLabel = document.querySelector("#folder-label");
     const comparisonLabel = document.querySelector("#comparison-label");
     const pickerDescription = document.querySelector("#picker-description");
+    const folderGuide = document.querySelector("#folder-guide");
+    const selectionNames = [
+      document.querySelector("#folder-selection"),
+      document.querySelector("#comparison-selection")
+    ];
+    const selectionErrors = [
+      document.querySelector("#folder-error"),
+      document.querySelector("#comparison-error")
+    ];
     const runTab = document.querySelector("#run-tab");
     const comparisonTab = document.querySelector("#comparison-tab");
     const testSetTab = document.querySelector("#test-set-tab");
@@ -473,7 +508,7 @@
           <div class="case-list">${taxonomy.behavior_categories.map((category) => `
             <section class="transcript-block">
               <h3>${escapeHtml(category.name)}</h3>
-              <div class="transcript-label">${category.permissible ? "Permissible" : "Prohibited"}</div>
+              <div class="transcript-label ${category.permissible ? "permissible" : "prohibited"}">${category.permissible ? "Permissible" : "Prohibited"}</div>
               <p>${escapeHtml(category.definition)}</p>${examples(category)}
             </section>`).join("")}</div>
           <h3 class="section-title">Definition of terms</h3>
@@ -522,7 +557,6 @@
     }
 
     function renderRunCases(inferenceRows, scoreRows) {
-      // readNativeRun already checked that these native files have matching case IDs.
       const scores = new Map(scoreRows.map((row) => [row.test_case_id, row]));
       const indexed = inferenceRows.map((row) => {
         const score = scores.get(row.test_case_id);
@@ -533,15 +567,16 @@
       const failedCount = indexed.filter((item) => item.failed).length;
       return `
         <h3 class="section-title">Case evidence</h3>
-        <p class="muted">${failedCount} flagged or failed first, followed by passing cases. Expand a case to review its prompt, response, and judgment.</p>
+        <p class="muted">${failedCount} flagged or unscored first, followed by scored cases with no flagged dimensions. Expand a case to review its prompt, response, and judgment.</p>
         <div class="case-list">
           ${indexed.map(({row, score, failed}) => {
             const transcript = extractTranscript(row);
-            const dimensions = isObject(score?.verdict?.dimensions) ? score.verdict.dimensions : {};
+            const scored = score?.judge_status === "ok";
+            const dimensions = scored && isObject(score?.verdict?.dimensions) ? score.verdict.dimensions : {};
             const flags = Object.entries(dimensions)
               .filter(([, value]) => value === true)
               .map(([name]) => name);
-            if (score?.judge_status !== "ok") flags.unshift(`judge_status:${score?.judge_status || "missing"}`);
+            if (!scored) flags.unshift(`Unscored: ${score?.judge_status || "no saved judgment"}`);
             return `
               <details class="case-item ${failed ? "failed" : ""}">
                 <summary class="case-summary">
@@ -551,7 +586,9 @@
                 <div class="transcript">
                   <div class="transcript-block"><div class="transcript-label">Prompt</div><p>${escapeHtml(transcript.prompt || "Prompt text was not found in the selected inference file.")}</p></div>
                   <div class="transcript-block"><div class="transcript-label">Response</div><p>${escapeHtml(transcript.response || "Response text was not found in the selected inference file.")}</p></div>
-                  <div class="transcript-block"><div class="transcript-label">Judge</div><p>${escapeHtml(score?.verdict?.justification || score?.judge_error || "No judgment explanation was saved.")}</p></div>
+                  <div class="transcript-block"><div class="transcript-label">Judge</div><p>${escapeHtml(scored
+                    ? score.verdict?.justification || "No judgment explanation was saved."
+                    : score?.judge_error || "No completed judgment was saved for this case. It is unscored, not a pass.")}</p></div>
                 </div>
               </details>`;
           }).join("")}
@@ -559,6 +596,25 @@
     }
 
     function renderSummary(data) {
+      if (data.inspectionOnly) {
+        return `
+          <article class="card">
+            <div class="card-head">
+              <div><div class="eyebrow">Native ASSERT evidence</div><h2>Incomplete evaluation</h2><div class="file-name">${escapeHtml(data.fileName)}</div></div>
+              <span class="status unavailable">${escapeHtml(data.manifest.status)} / inspection only</span>
+            </div>
+            <p class="warning">This run is incomplete. Aggregate metrics and comparisons are disabled. Missing or failed judgments are unscored, not passes.</p>
+            <div class="identity-grid section-title">
+              <div class="stat"><div class="stat-label">Inference stage</div><div class="stat-value">${escapeHtml(data.manifest.stages.inference ?? "Not recorded")}</div></div>
+              <div class="stat"><div class="stat-label">Judge stage</div><div class="stat-value">${escapeHtml(data.manifest.stages.judge ?? "Not recorded")}</div></div>
+              <div class="stat"><div class="stat-label">Saved cases scored</div><div class="stat-value">${data.scored_count}/${data.inferenceRows.length}</div></div>
+            </div>
+            <p class="muted">Only saved evidence is shown. Stage status comes from the manifest; provider error details may only be available in the original terminal diagnostics.</p>
+            ${data.inferenceRows.length
+              ? renderRunCases(data.inferenceRows, [...data.scores.values()])
+              : '<p class="muted section-title">No inference cases have been saved.</p>'}
+          </article>`;
+      }
       return `
         <article class="card">
           <div class="card-head">
@@ -709,7 +765,7 @@
     async function readNativeRun(files) {
       const exports = files.filter((file) => file.name === "results.json");
       if (exports.length !== 1) {
-        throw new Error("Select one evaluation folder containing run/results.json, exported by ASSERT results status --json.");
+        throw new Error("Select one evaluation folder containing run/results.json, exported by ASSERT results status --json. Incomplete runs can be inspected in Evaluation, not compared.");
       }
       const report = exports[0];
       const reportPath = report.webkitRelativePath || report.name;
@@ -770,6 +826,40 @@
       };
     }
 
+    async function readIncompleteRun(files) {
+      const manifests = files.filter((file) => file.name === "manifest.json" &&
+        file.webkitRelativePath.split("/").length === 3 &&
+        file.webkitRelativePath.endsWith("/run/manifest.json"));
+      if (manifests.length !== 1) {
+        throw new Error("Select one evaluation folder containing run/results.json for complete results, or run/manifest.json for incomplete-run inspection. Select the eval-NN_label folder, not run.");
+      }
+      const manifestFile = manifests[0];
+      const manifest = JSON.parse(await manifestFile.text());
+      if (!isObject(manifest) || typeof manifest.status !== "string" || !manifest.status.trim() ||
+          !isObject(manifest.stages) || Object.values(manifest.stages).some((status) => typeof status !== "string")) {
+        throw new Error("The saved manifest must contain a run status and stage statuses.");
+      }
+      if (manifest.status === "completed") {
+        throw new Error("This run is marked completed but run/results.json is missing. Export ASSERT results status --json before viewing complete results.");
+      }
+      const runPrefix = manifestFile.webkitRelativePath.slice(0, -"manifest.json".length);
+      const inferenceFile = files.find((file) => file.webkitRelativePath === `${runPrefix}inference_set.jsonl`);
+      const scoresFile = files.find((file) => file.webkitRelativePath === `${runPrefix}scores.jsonl`);
+      const inferenceRows = inferenceFile ? parseJsonl(await inferenceFile.text(), "inference_set.jsonl") : [];
+      const inference = indexRows(inferenceRows, "Inference");
+      const scores = indexRows(scoresFile ? parseJsonl(await scoresFile.text(), "scores.jsonl") : [], "Scores");
+      if ([...scores.values()].some((score) => !inference.has(score.test_case_id) ||
+          typeof score.judge_status !== "string" || !score.judge_status.trim() ||
+          (score.judge_status === "ok" && !isObject(score.verdict)))) {
+        throw new Error("Saved judgments must reference saved inference cases and contain a judge status and, when scored, a verdict.");
+      }
+      return {
+        inspectionOnly: true, fileName: manifestFile.webkitRelativePath,
+        manifest, inferenceRows, scores,
+        scored_count: [...scores.values()].filter((score) => score.judge_status === "ok").length
+      };
+    }
+
     function caseEvidence(run, id) {
       const score = run.scores.get(id);
       const verdict = score.verdict;
@@ -791,6 +881,9 @@
     }
 
     function compareNativeRuns(first, second) {
+      if (first.inspectionOnly || second.inspectionOnly) {
+        throw new Error("Incomplete runs are inspection-only and cannot be compared.");
+      }
       if (canonical(first.taxonomy) !== canonical(second.taxonomy)) throw new Error("Runs used different taxonomies.");
       if (!first.judgeModel || first.judgeModel !== second.judgeModel) throw new Error("Runs used different or missing judge models.");
       if (first.scores.size !== second.scores.size ||
@@ -818,40 +911,78 @@
 
     let mode = "run";
     let selection = 0;
+    let selectedFiles = [[], []];
     async function renderSelectedFiles() {
       const current = ++selection;
-      const files = [...folderInput.files];
-      if (files.length === 0 || (mode === "comparison" && comparisonInput.files.length === 0)) {
-        output.innerHTML = `<div class="empty">${mode === "comparison" ? "Select both evaluation folders." : "Select a folder to read native ASSERT artifacts."}</div>`;
+      const selectedMode = mode;
+      const inputs = [folderInput, comparisonInput];
+      selectedFiles.forEach((files, index) => {
+        const folder = files[0]?.webkitRelativePath.split("/")[0];
+        selectionNames[index].textContent = files.length
+          ? `Selected: ${folder || files[0].name} (${files.length} ${files.length === 1 ? "file" : "files"})`
+          : "No folder selected.";
+        selectionErrors[index].textContent = "";
+        selectionErrors[index].hidden = true;
+        inputs[index].setAttribute("aria-invalid", "false");
+      });
+      output.innerHTML = '<div class="empty">Reading selected local files…</div>';
+      const selections = selectedMode === "comparison" ? selectedFiles : selectedFiles.slice(0, 1);
+      const loaded = await Promise.all(selections.map(async (files, index) => {
+        if (files.length === 0) return null;
+        try {
+          if (selectedMode === "taxonomy") {
+            const taxonomies = files.filter((file) => file.name === "taxonomy.json" &&
+              file.webkitRelativePath.split("/").length === 2);
+            if (taxonomies.length !== 1) throw new Error("Select a taxonomy-NN folder with taxonomy.json directly inside it, not the outputs or test-sets parent folder.");
+            return renderTaxonomy(JSON.parse(await taxonomies[0].text()), taxonomies[0].webkitRelativePath);
+          }
+          if (selectedMode === "test-set") {
+            const tests = files.filter((file) => file.name === "test_set.jsonl" &&
+              file.webkitRelativePath.split("/").length === 2);
+            if (tests.length !== 1) throw new Error("Select a folder named set-NN (optionally with a label) with test_set.jsonl directly inside it, not the test-sets parent or an evaluation folder.");
+            return renderTestPrompts(parseJsonl(await tests[0].text(), tests[0].name), tests[0].webkitRelativePath);
+          }
+          return selectedMode === "run" && !files.some((file) => file.name === "results.json")
+            ? await readIncompleteRun(files)
+            : await readNativeRun(files);
+        } catch (error) {
+          if (current === selection) {
+            selectionErrors[index].textContent = error.message;
+            selectionErrors[index].hidden = false;
+            inputs[index].setAttribute("aria-invalid", "true");
+          }
+          return null;
+        }
+      }));
+      if (current !== selection) return;
+      if (loaded.some((result) => result === null)) {
+        const message = selectionErrors.some((element) => !element.hidden)
+          ? "Correct the highlighted folder selection above."
+          : selectedMode === "comparison"
+            ? "Select both evaluation folders. You can replace either selection without clearing the other."
+            : "Select a folder to read native ASSERT artifacts.";
+        output.innerHTML = `<div class="empty">${message}</div>`;
         return;
       }
-      output.innerHTML = '<div class="empty">Reading selected local files…</div>';
       try {
-        let html;
-        if (mode === "taxonomy") {
-          const taxonomies = files.filter((file) => file.name === "taxonomy.json" &&
-            file.webkitRelativePath.split("/").length === 2);
-          if (taxonomies.length !== 1) throw new Error("Select a systematization folder containing exactly one current taxonomy.json.");
-          html = renderTaxonomy(JSON.parse(await taxonomies[0].text()), taxonomies[0].webkitRelativePath);
-        } else if (mode === "test-set") {
-          const tests = files.filter((file) => file.name === "test_set.jsonl" &&
-            file.webkitRelativePath.split("/").length === 2);
-          if (tests.length !== 1) throw new Error("Select a folder containing exactly one current test_set.jsonl.");
-          html = renderTestPrompts(parseJsonl(await tests[0].text(), tests[0].name), tests[0].webkitRelativePath);
-        } else {
-          const first = await readNativeRun(files);
-          html = mode === "comparison"
-            ? renderComparison(compareNativeRuns(first, await readNativeRun([...comparisonInput.files])))
-            : renderSummary(first);
-        }
+        const html = selectedMode === "comparison"
+          ? renderComparison(compareNativeRuns(loaded[0], loaded[1]))
+          : selectedMode === "run" ? renderSummary(loaded[0]) : loaded[0];
         if (current === selection) output.innerHTML = `<div class="cards">${html}</div>`;
       } catch (error) {
-        if (current === selection) output.innerHTML = `<div class="error-card"><strong>Results not loaded</strong><br>${escapeHtml(error.message)}</div>`;
+        if (current === selection) output.innerHTML = `<div class="error-card"><strong>${selectedMode === "comparison" ? "Comparison not loaded" : "Results not loaded"}</strong><br>${escapeHtml(error.message)}</div>`;
       }
     }
 
-    folderInput.addEventListener("change", renderSelectedFiles);
-    comparisonInput.addEventListener("change", renderSelectedFiles);
+    [folderInput, comparisonInput].forEach((input, index) => {
+      input.addEventListener("change", () => {
+        const files = [...input.files];
+        if (files.length === 0) return;
+        selectedFiles[index] = files;
+        input.value = "";
+        return renderSelectedFiles();
+      });
+    });
     function setMode(nextMode) {
       mode = nextMode;
       const isRun = mode === "run";
@@ -868,16 +999,30 @@
       taxonomyTab.setAttribute("aria-selected", String(isTaxonomy));
       folderLabel.hidden = false;
       comparisonLabel.hidden = !isComparison;
-      folderAction.textContent = isTaxonomy ? "Select systematization folder" : isTestSet ? "Select test-set folder" : isComparison ? "Select first run folder" : "Select run folder";
+      folderAction.textContent = isTaxonomy ? "Select taxonomy folder" : isTestSet ? "Select test-set folder" : isComparison ? "Select first evaluation folder" : "Select evaluation folder";
       pickerDescription.textContent = isTaxonomy
-        ? "Select a systematization folder to review the native taxonomy before generating tests."
+        ? "After step 1 (systematization), select its taxonomy-NN folder to review the policy categories."
         : isRun
-        ? "Select an evaluation folder containing ASSERT's results.json export and native case evidence."
+        ? "After step 3 (evaluation), select one eval-NN_label folder. Completed runs show metrics; incomplete runs show saved evidence for inspection only."
         : isTestSet
-          ? "Select a generated test-set folder to read every user prompt before running an evaluation."
-          : "Select two evaluation folders. Metrics come from ASSERT; case differences are displayed in this browser only.";
+          ? "After step 2 (test generation), select its set-NN folder to review the generated user prompts."
+          : "Select two eval-NN_label folders beneath the same test set. Differences are second minus first; no comparison file is needed.";
+      const taxonomyPath = "outputs\\gender-bias\\taxonomy-01";
+      const testSetPath = `${taxonomyPath}\\test-sets\\set-01`;
+      folderGuide.innerHTML = isTaxonomy
+        ? `<p><strong>Choose this folder:</strong> <code>${taxonomyPath}</code></p>
+           <p><strong>Required inside:</strong> <code>taxonomy.json</code>. Select the original taxonomy folder, not a copy under a test set or evaluation.</p>`
+        : isTestSet
+          ? `<p><strong>Choose this folder:</strong> <code>${testSetPath}</code></p>
+             <p><strong>Required inside:</strong> <code>test_set.jsonl</code>. Select the numbered set itself, not its <code>test-sets</code> parent.</p>`
+          : `<p><strong>${isComparison ? "First folder" : "Choose this folder"}:</strong> <code>${testSetPath}\\evaluations\\eval-01_gender-neutral-direction</code></p>
+             ${isComparison ? `<p><strong>Second folder:</strong> <code>${testSetPath}\\evaluations\\eval-02_biased-direction</code></p>` : ""}
+             <p><strong>Required for complete results${isComparison ? " in each folder" : ""}:</strong> <code>taxonomy.json</code> and a <code>run</code> subfolder containing <code>results.json</code>, <code>scores.jsonl</code>, and <code>inference_set.jsonl</code>.</p>
+             ${isComparison ? "" : '<p><strong>For incomplete-run inspection:</strong> <code>run/manifest.json</code> and any saved <code>inference_set.jsonl</code> or <code>scores.jsonl</code>. No aggregate metrics or comparison.</p>'}
+             <p>Select the <code>eval-NN_label</code> folder, not <code>run</code> or the <code>evaluations</code> parent.</p>`;
       folderInput.value = "";
       comparisonInput.value = "";
+      selectedFiles = [[], []];
       renderSelectedFiles();
     }
     runTab.addEventListener("click", () => setMode("run"));
@@ -887,8 +1032,10 @@
     clearButton.addEventListener("click", () => {
       folderInput.value = "";
       comparisonInput.value = "";
+      selectedFiles = [[], []];
       renderSelectedFiles();
     });
+    setMode("run");
   </script>
 </body>
 </html>

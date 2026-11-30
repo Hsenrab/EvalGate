@@ -13,7 +13,9 @@ const context = vm.createContext({
     querySelector(selector) {
       if (!elements.has(selector)) elements.set(selector, {
         files: [], value: "", innerHTML: "", classList: { toggle() {} },
-        addEventListener() {}, setAttribute() {}
+        listeners: {},
+        addEventListener(name, listener) { this.listeners[name] = listener; },
+        setAttribute() {}
       });
       return elements.get(selector);
     }
@@ -21,9 +23,16 @@ const context = vm.createContext({
 });
 vm.runInContext(script, context);
 const readRun = vm.runInContext("readNativeRun", context);
+const readIncomplete = vm.runInContext("readIncompleteRun", context);
 const compare = vm.runInContext("compareNativeRuns", context);
 const renderSummary = vm.runInContext("renderSummary", context);
 const renderComparison = vm.runInContext("renderComparison", context);
+
+function chooseFolder(files, second = false) {
+  const input = elements.get(second ? "#comparison-folder" : "#folder");
+  input.files = files;
+  return input.listeners.change();
+}
 
 test("viewer initializes the theme from the browser preference", () => {
   for (const dark of [false, true]) {
@@ -82,6 +91,22 @@ async function changeFile(files, name, change) {
   const data = JSON.parse(await file.text());
   change(data);
   file.text = async () => JSON.stringify(data);
+}
+
+async function filesForIncomplete() {
+  const files = filesForRun().filter((file) => file.name !== "results.json");
+  const inferenceFile = files.find((file) => file.name === "inference_set.jsonl");
+  const first = JSON.parse(await inferenceFile.text());
+  inferenceFile.text = async () => `${JSON.stringify(first)}\n${JSON.stringify({
+    ...first, test_case_id: "case-2"
+  })}\n`;
+  files.push({
+    name: "manifest.json", webkitRelativePath: "first/run/manifest.json",
+    text: async () => JSON.stringify({
+      status: "failed", stages: { inference: "completed", judge: "failed" }
+    })
+  });
+  return files;
 }
 
 test("native export and transcripts provide metrics, system prompt and evidence", async () => {
@@ -179,6 +204,8 @@ test("taxonomy review renders native categories, terms and escaped examples", ()
   for (const text of ["Help within policy.", "Permissible", "Prohibited", "A user account.", "An account example.", "&lt;img"]) {
     assert.ok(rendered.includes(text));
   }
+  assert.match(rendered, /class="transcript-label permissible">Permissible/);
+  assert.match(rendered, /class="transcript-label prohibited">Prohibited/);
   assert.ok(!rendered.includes("<img"));
   taxonomy.behavior_categories[0].permissible = "true";
   assert.throws(() => render(taxonomy, "taxonomy.json"), /Boolean/);
@@ -193,31 +220,179 @@ test("taxonomy tab loads root taxonomy and ignores native versioned artifacts an
   };
   elements.get("#folder").files = [];
   vm.runInContext('setMode("taxonomy")', context);
-  elements.get("#folder").files = [
+  await chooseFolder([
     { name: "taxonomy.json", webkitRelativePath: "suite/taxonomy.json", text: async () => JSON.stringify(taxonomy) },
     { name: "taxonomy.json", webkitRelativePath: "suite/artifacts/systematize/v0001/taxonomy.json", text: async () => "{}" },
     { name: "taxonomy.json", webkitRelativePath: "suite/test-sets/tests/taxonomy.json", text: async () => "{}" },
     { name: "taxonomy.json", webkitRelativePath: "suite/test-sets/tests/evaluations/candidate/taxonomy.json", text: async () => "{}" }
-  ];
-  await vm.runInContext("renderSelectedFiles()", context);
+  ]);
   assert.match(elements.get("#output").innerHTML, /Review me/);
-  assert.equal(elements.get("#folder-action").textContent, "Select systematization folder");
+  assert.equal(elements.get("#folder-action").textContent, "Select taxonomy folder");
 });
 
 test("test prompt selection reads only the selected suite, not nested test sets", async () => {
   elements.get("#folder").files = [];
   vm.runInContext('setMode("test-set")', context);
-  elements.get("#folder").files = [
+  await chooseFolder([
     { name: "test_set.jsonl", webkitRelativePath: "tests/test_set.jsonl", text: async () => JSON.stringify({
       test_case_id: "case-1", seed: { description: "Current request" }
     }) },
     { name: "test_set.jsonl", webkitRelativePath: "tests/artifacts/test_set/v0001/test_set.jsonl", text: async () => "invalid" }
-  ];
-  await vm.runInContext("renderSelectedFiles()", context);
+  ]);
   assert.match(elements.get("#output").innerHTML, /Current request/);
-  elements.get("#folder").files = [
+  await chooseFolder([
     { name: "test_set.jsonl", webkitRelativePath: "taxonomy/test-sets/tests/test_set.jsonl", text: async () => "invalid" }
-  ];
-  await vm.runInContext("renderSelectedFiles()", context);
-  assert.match(elements.get("#output").innerHTML, /Select a folder/);
+  ]);
+  assert.match(elements.get("#folder-error").textContent, /Select a folder/);
+});
+
+test("each view identifies the generated folder and required evidence", () => {
+  elements.get("#folder").files = [];
+  elements.get("#comparison-folder").files = [];
+  for (const [mode, folder, artifact] of [
+    ["taxonomy", "outputs\\gender-bias\\taxonomy-01", "taxonomy.json"],
+    ["test-set", "test-sets\\set-01", "test_set.jsonl"],
+    ["run", "evaluations\\eval-01_gender-neutral-direction", "results.json"],
+    ["comparison", "evaluations\\eval-02_biased-direction", "scores.jsonl"]
+  ]) {
+    vm.runInContext(`setMode("${mode}")`, context);
+    const guide = elements.get("#folder-guide").innerHTML;
+    assert.ok(guide.includes(folder), mode);
+    assert.ok(guide.includes(artifact), mode);
+    assert.equal(elements.get("#comparison-label").hidden, mode !== "comparison");
+    if (mode === "run" || mode === "comparison") {
+      assert.match(guide, /inference_set\.jsonl/);
+      assert.match(guide, /not <code>run<\/code>/);
+    }
+  }
+});
+
+test("comparison errors identify each bad selection and recover without clearing the other folder", async () => {
+  vm.runInContext('setMode("comparison")', context);
+  const first = filesForRun({ name: "first" });
+  const second = filesForRun({ name: "second", violation: true });
+  await chooseFolder(first.filter((file) => file.name !== "results.json"));
+  assert.equal(elements.get("#folder-error").hidden, false);
+  assert.match(elements.get("#folder-error").textContent, /results\.json/);
+  assert.match(elements.get("#folder-selection").textContent, /Selected: first/);
+  assert.equal(elements.get("#comparison-error").hidden, true);
+
+  await chooseFolder(second.filter((file) => file.name !== "scores.jsonl"), true);
+  assert.equal(elements.get("#folder-error").hidden, false);
+  assert.equal(elements.get("#comparison-error").hidden, false);
+  assert.match(elements.get("#comparison-error").textContent, /scores\.jsonl/);
+  assert.match(elements.get("#comparison-selection").textContent, /Selected: second/);
+
+  await chooseFolder(first);
+  assert.equal(elements.get("#folder-error").hidden, true);
+  assert.equal(elements.get("#comparison-error").hidden, false);
+  await chooseFolder(second, true);
+  assert.equal(elements.get("#comparison-error").hidden, true);
+  assert.match(elements.get("#output").innerHTML, /Response from second/);
+  assert.equal(elements.get("#folder").value, "");
+  assert.equal(elements.get("#comparison-folder").value, "");
+
+  await chooseFolder([], true);
+  assert.match(elements.get("#comparison-selection").textContent, /Selected: second/);
+  assert.match(elements.get("#output").innerHTML, /Response from second/);
+  elements.get("#clear").listeners.click();
+  assert.equal(elements.get("#folder-selection").textContent, "No folder selected.");
+  assert.equal(elements.get("#comparison-selection").textContent, "No folder selected.");
+});
+
+test("a stale failed read cannot overwrite a corrected folder selection", async () => {
+  vm.runInContext('setMode("run")', context);
+  let rejectOldRead;
+  const old = filesForRun({ name: "old" });
+  old[0].text = () => new Promise((_, reject) => { rejectOldRead = reject; });
+  const pending = chooseFolder(old);
+  await chooseFolder(filesForRun({ name: "corrected" }));
+  rejectOldRead(new Error("Old selection failed"));
+  await pending;
+  assert.equal(elements.get("#folder-error").hidden, true);
+  assert.match(elements.get("#folder-selection").textContent, /Selected: corrected/);
+  assert.match(elements.get("#output").innerHTML, /Response from corrected/);
+});
+
+test("incompatible valid runs report a comparison error rather than blaming either upload", async () => {
+  vm.runInContext('setMode("comparison")', context);
+  await chooseFolder(filesForRun());
+  await chooseFolder(filesForRun({ name: "other", judge: "different-judge" }), true);
+  assert.equal(elements.get("#folder-error").hidden, true);
+  assert.equal(elements.get("#comparison-error").hidden, true);
+  assert.match(elements.get("#output").innerHTML, /Comparison not loaded/);
+  assert.match(elements.get("#output").innerHTML, /judge models/);
+});
+
+test("incomplete evaluations show saved judgments and unscored cases without metrics or comparison", async () => {
+  const files = await filesForIncomplete();
+  const run = await readIncomplete(files);
+  assert.equal(run.scored_count, 1);
+  assert.equal(run.inferenceRows.length, 2);
+  const rendered = renderSummary(run);
+  assert.match(rendered, /Incomplete evaluation/);
+  assert.match(rendered, /failed \/ inspection only/);
+  assert.match(rendered, /Response from first/);
+  assert.match(rendered, /Explanation/);
+  assert.match(rendered, /case-2/);
+  assert.match(rendered, /Unscored: no saved judgment/);
+  assert.ok(!rendered.includes("<table>"));
+  assert.ok(!rendered.includes("status complete"));
+  assert.throws(() => compare(run, run), /inspection-only/);
+
+  vm.runInContext('setMode("run")', context);
+  await chooseFolder(files);
+  assert.equal(elements.get("#folder-error").hidden, true);
+  assert.match(elements.get("#output").innerHTML, /Incomplete evaluation/);
+  vm.runInContext('setMode("comparison")', context);
+  await chooseFolder(files);
+  assert.equal(elements.get("#folder-error").hidden, false);
+  assert.match(elements.get("#folder-error").textContent, /Incomplete runs.*not compared/);
+});
+
+test("absent and failed judgments stay unscored and provider errors are escaped", async () => {
+  const files = await filesForIncomplete();
+  const withoutScores = await readIncomplete(files.filter((file) => file.name !== "scores.jsonl"));
+  assert.equal(withoutScores.scored_count, 0);
+  const unscored = renderSummary(withoutScores);
+  assert.equal((unscored.match(/Unscored: no saved judgment/g) || []).length, 2);
+  assert.ok(!unscored.includes("No flagged dimensions"));
+
+  await changeFile(files, "scores.jsonl", (score) => {
+    score.judge_status = "error";
+    score.judge_error = "LLMContentFilterError: <blocked>";
+    delete score.verdict;
+  });
+  const failed = await readIncomplete(files);
+  assert.equal(failed.scored_count, 0);
+  const rendered = renderSummary(failed);
+  assert.match(rendered, /Unscored: error/);
+  assert.match(rendered, /LLMContentFilterError: &lt;blocked&gt;/);
+  assert.ok(!rendered.includes("<blocked>"));
+});
+
+test("inspection does not hide corrupt evidence or a missing completed export", async () => {
+  for (const scenario of ["completed", "malformed", "duplicate", "foreign-score"]) {
+    const files = await filesForIncomplete();
+    if (scenario === "completed") {
+      await changeFile(files, "manifest.json", (manifest) => { manifest.status = "completed"; });
+    } else if (scenario === "malformed") {
+      files.find((file) => file.name === "inference_set.jsonl").text = async () => "not json";
+    } else if (scenario === "duplicate") {
+      const file = files.find((file) => file.name === "inference_set.jsonl");
+      const text = await file.text();
+      file.text = async () => text + text;
+    } else {
+      await changeFile(files, "scores.jsonl", (score) => { score.test_case_id = "unknown"; });
+    }
+    await assert.rejects(readIncomplete(files), /completed|JSON|Unexpected|unique|reference/);
+  }
+
+  const stale = await filesForIncomplete();
+  stale.push(filesForRun().find((file) => file.name === "results.json"));
+  vm.runInContext('setMode("run")', context);
+  await chooseFolder(stale);
+  assert.equal(elements.get("#folder-error").hidden, false);
+  assert.match(elements.get("#folder-error").textContent, /do not match/);
+  assert.ok(!elements.get("#output").innerHTML.includes("Incomplete evaluation"));
 });

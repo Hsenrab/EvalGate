@@ -10,7 +10,7 @@ from typing import Any, Callable
 
 import yaml
 
-from demo_support import DemoError, load_config, load_json, numbered_output_path, resolve_env, run_assert
+from run_support import RunError, load_config, load_json, numbered_output_path, resolve_env, run_assert
 
 
 def load_systematization_config(config_path: Path) -> tuple[dict[str, Any], Path]:
@@ -18,41 +18,36 @@ def load_systematization_config(config_path: Path) -> tuple[dict[str, Any], Path
     config_dir = config_path.resolve().parent
     output_value = config.pop("output_folder", None)
     if not isinstance(output_value, str) or not output_value.strip():
-        raise DemoError("output_folder must be a non-empty path")
+        raise RunError("output_folder must be a non-empty path")
     output_folder = numbered_output_path(
         config_dir / resolve_env(output_value, "config.output_folder"), "taxonomy"
     )
     behavior = config.get("behavior")
     if not isinstance(behavior, dict):
-        raise DemoError("behavior must be an object")
+        raise RunError("behavior must be an object")
 
-    # Text files keep the policy and application context reviewable outside JSON.
-    for file_key, target, key in (
-        ("behavior_file", behavior, "description"),
-        ("context_file", config, "context"),
-    ):
-        file_value = config.pop(file_key, None)
-        if file_value is not None:
-            if key in target:
-                raise DemoError(f"Specify only one of {key} or {file_key}")
-            if not isinstance(file_value, str) or not file_value.strip():
-                raise DemoError(f"{file_key} must be a non-empty path")
-            path = config_dir / file_value
-            if not path.is_file():
-                raise DemoError(f"Referenced {file_key} does not exist: {path}")
-            target[key] = path.read_text(encoding="utf-8")
-        if not isinstance(target.get(key), str) or not target[key].strip():
-            raise DemoError(f"{key} must be non-empty text or use {file_key}")
+    behavior_file = config.pop("behavior_file", None)
+    if behavior_file is not None:
+        if "description" in behavior:
+            raise RunError("Specify only one of description or behavior_file")
+        if not isinstance(behavior_file, str) or not behavior_file.strip():
+            raise RunError("behavior_file must be a non-empty path")
+        path = config_dir / behavior_file
+        if not path.is_file():
+            raise RunError(f"Referenced behavior_file does not exist: {path}")
+        behavior["description"] = path.read_text(encoding="utf-8")
+    if not isinstance(behavior.get("description"), str) or not behavior["description"].strip():
+        raise RunError("description must be non-empty text or use behavior_file")
     if not isinstance(behavior.get("name"), str) or not behavior["name"].strip():
-        raise DemoError("behavior.name must be non-empty text")
+        raise RunError("behavior.name must be non-empty text")
     pipeline = config.get("pipeline")
     if not isinstance(pipeline, dict) or set(pipeline) != {"systematize"} or not isinstance(pipeline["systematize"], dict):
-        raise DemoError("pipeline must contain only systematize settings")
+        raise RunError("pipeline must contain only systematize settings")
     if "save_dir" in pipeline["systematize"]:
-        raise DemoError("Systematization paths are selected by the demo folder conventions")
-    unknown = set(config) - {"behavior", "context", "pipeline"}
+        raise RunError("Systematization paths are selected by the demo folder conventions")
+    unknown = set(config) - {"behavior", "pipeline"}
     if unknown:
-        raise DemoError(f"Unsupported config field(s): {', '.join(sorted(unknown))}")
+        raise RunError(f"Unsupported config field(s): {', '.join(sorted(unknown))}")
     return config, output_folder
 
 
@@ -62,14 +57,13 @@ def systematize(
 ) -> Path:
     config, output_folder = load_systematization_config(config_path)
     if output_folder.exists():
-        raise DemoError(f"Output destination already exists: {output_folder}")
+        raise RunError(f"Output destination already exists: {output_folder}")
     output_folder.mkdir(parents=True)
     print(f"Systematization output: {output_folder}", flush=True)
     native_path = output_folder / "assert-systematize.yaml"
     native = {
         "suite": output_folder.name,
         "behavior": config["behavior"],
-        "context": config["context"],
         "artifacts_root": str(output_folder.parent),
         "results_dir": str(output_folder.parent),
         "pipeline": {"systematize": config["pipeline"]["systematize"]},
@@ -79,7 +73,7 @@ def systematize(
     # ASSERT researches the behavior, then converts it into a structured taxonomy.
     completed = runner(native_path)
     if completed.returncode != 0:
-        raise DemoError(
+        raise RunError(
             f"ASSERT systematization failed with exit code {completed.returncode}: "
             f"{(completed.stderr or completed.stdout or '').strip() or 'see ASSERT diagnostics above'}"
         )
@@ -94,7 +88,7 @@ def main() -> int:
     args = parser.parse_args()
     try:
         output = systematize(args.config)
-    except (DemoError, OSError) as exc:
+    except (RunError, OSError) as exc:
         print(f"Systematization failed: {exc}", file=sys.stderr)
         return 1
     print(f"Review taxonomy.json in {output} before generating tests")
